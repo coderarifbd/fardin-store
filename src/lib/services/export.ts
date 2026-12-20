@@ -7,7 +7,7 @@ import { mul, round2, toDec } from "@/lib/money";
 import { formatStock } from "@/lib/units-core";
 
 export const PRODUCT_EXPORT_HEADERS = [
-  "SKU *",
+  "SKU (ঐচ্ছিক)",
   "পণ্যের নাম (ইংরেজি) *",
   "পণ্যের নাম (বাংলা)",
   "ক্যাটাগরি *",

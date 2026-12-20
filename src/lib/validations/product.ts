@@ -60,11 +60,6 @@ const baseProductFields = z.object({
     .trim()
     .max(150, "সর্বোচ্চ ১৫০ অক্ষর")
     .optional(),
-  sku: z
-    .string()
-    .trim()
-    .min(1, "SKU দিন")
-    .max(50, "SKU সর্বোচ্চ ৫০ অক্ষর"),
   barcode: z
     .string()
     .trim()

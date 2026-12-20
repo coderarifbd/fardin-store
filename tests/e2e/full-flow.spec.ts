@@ -23,6 +23,7 @@ interface SetupState {
   customerId: string;
   createdCategoryId: string | null;
   baselineAccounts: Record<string, string>;
+  baselineSkuCounter: number;
   baselinePnl: PnlSnapshot;
 }
 
@@ -40,7 +41,7 @@ const OWNER_PASS = "E2eOwner#2026";
 const CASHIER_PHONE = "01999988802";
 const CASHIER_PASS = "E2eCashier#2026";
 
-const SKU = `E2E-W-${RUN_TAG}`;
+const BARCODE = `E2E-BC-${RUN_TAG}`;
 const PRODUCT_NAME_EN = `E2E Wire ${RUN_TAG}`;
 const PRODUCT_NAME_BN = `ই২ই তার ${RUN_TAG}`;
 const SUPPLIER_NAME = `ই২ই সাপ্লায়ার ${RUN_TAG}`;
@@ -105,7 +106,7 @@ test.describe.serial("Fardin Store — Full E2E Flow", () => {
   test.afterAll(() => {
     if (!state) return;
     runDbHelper("cleanup", {
-      sku: SKU,
+      barcode: BARCODE,
       ownerId: state.ownerId,
       cashierId: state.cashierId,
       ownerPhone: OWNER_PHONE,
@@ -116,6 +117,7 @@ test.describe.serial("Fardin Store — Full E2E Flow", () => {
       employeeName: EMPLOYEE_NAME,
       expenseNote: EXPENSE_NOTE,
       baselineAccounts: state.baselineAccounts,
+      baselineSkuCounter: state.baselineSkuCounter,
     });
   });
 
@@ -172,12 +174,16 @@ test.describe.serial("Fardin Store — Full E2E Flow", () => {
     await loginAs(page, OWNER_PHONE, OWNER_PASS);
 
     // -----------------------------------------------------------------------
-    // A. Create product: base গজ (sale 22, purchase 18) + কয়েল factor 100 (sale 2050, purchase 1800, default purchase)
+    // A. Create product: SKU is read-only & auto-generated on save; base গজ + কয়েল factor 100
     // -----------------------------------------------------------------------
     await page.goto("/products/new");
+    await expect(page.locator("#p-sku")).toBeDisabled();
+    await expect(page.locator("#p-sku")).toHaveValue(
+      "সেভ করার পর স্বয়ংক্রিয়ভাবে বসবে",
+    );
     await page.locator("#p-nameBn").fill(PRODUCT_NAME_BN);
     await page.locator("#p-name").fill(PRODUCT_NAME_EN);
-    await page.locator("#p-sku").fill(SKU);
+    await page.locator("#p-barcode").fill(BARCODE);
 
     // Base unit = গজ (yard)
     await page.locator("#p-baseUnit").click();
@@ -205,8 +211,17 @@ test.describe.serial("Fardin Store — Full E2E Flow", () => {
       { timeout: 25_000 },
     );
 
-    const afterCreate = runDbHelper<InspectState>("inspect", { sku: SKU });
+    const afterCreate = runDbHelper<InspectState>("inspect", {
+      barcode: BARCODE,
+    });
     expect(afterCreate.product).not.toBeNull();
+    const autoSku = afterCreate.product!.sku;
+    expect(autoSku).toMatch(/^P-\d{4,}$/);
+
+    // Edit page must display the auto SKU as read-only
+    await page.goto(`/products/${afterCreate.product!.id}/edit`);
+    await expect(page.locator("#p-sku")).toBeDisabled();
+    await expect(page.locator("#p-sku")).toHaveValue(autoSku);
 
     // -----------------------------------------------------------------------
     // B. Purchase 2 কয়েল @ 1800 + transport 200 (total 3800, paid 2000 Cash, due 1800) => +200 গজ, avgCost 19.00
@@ -218,7 +233,7 @@ test.describe.serial("Fardin Store — Full E2E Flow", () => {
     await page.getByRole("button", { name: new RegExp(SUPPLIER_NAME) }).click();
 
     const purSearch = page.getByPlaceholder(/প্রোডাক্ট খুঁজুন/);
-    await purSearch.fill(SKU);
+    await purSearch.fill(autoSku);
     await purSearch.press("Enter");
 
     const purRow = page.locator("tbody tr").first();
@@ -235,7 +250,7 @@ test.describe.serial("Fardin Store — Full E2E Flow", () => {
       { timeout: 25_000 },
     );
 
-    const afterPurchase = runDbHelper<InspectState>("inspect", { sku: SKU });
+    const afterPurchase = runDbHelper<InspectState>("inspect", { sku: autoSku });
     expect(afterPurchase.product?.stockQty).toBe("200.000");
     expect(afterPurchase.product?.avgCost).toBe("19.00");
 
@@ -249,8 +264,8 @@ test.describe.serial("Fardin Store — Full E2E Flow", () => {
     await page.reload();
 
     const posSearch = page.getByPlaceholder(/প্রোডাক্ট খুঁজুন|বারকোড/);
-    // Line 1: add product -> change unit to কয়েল -> qty 1
-    await posSearch.fill(SKU);
+    // Line 1: find by autoSku -> change unit to কয়েল -> qty 1
+    await posSearch.fill(autoSku);
     await posSearch.press("Enter");
 
     const cartLines = page.locator("div.rounded-lg.border.bg-muted\\/20.p-2\\.5");
@@ -259,8 +274,8 @@ test.describe.serial("Fardin Store — Full E2E Flow", () => {
     await page.getByRole("option", { name: "কয়েল" }).click();
     await cartLines.nth(0).locator('input:not([type="hidden"])').nth(0).fill("1");
 
-    // Line 2: add product again (defaults to গজ) -> qty 15
-    await posSearch.fill(SKU);
+    // Line 2: find by manufacturer BARCODE -> defaults to গজ -> qty 15
+    await posSearch.fill(BARCODE);
     await posSearch.press("Enter");
     await expect(cartLines).toHaveCount(2);
     await cartLines.nth(1).locator('input:not([type="hidden"])').nth(0).fill("15");
@@ -316,7 +331,7 @@ test.describe.serial("Fardin Store — Full E2E Flow", () => {
     await page.getByRole("button", { name: new RegExp(CUSTOMER_NAME) }).click();
 
     const posSearch2 = page.getByPlaceholder(/প্রোডাক্ট খুঁজুন|বারকোড/);
-    await posSearch2.fill(SKU);
+    await posSearch2.fill(autoSku);
     await posSearch2.press("Enter");
     const cartLines2 = page.locator("div.rounded-lg.border.bg-muted\\/20.p-2\\.5");
     await expect(cartLines2).toHaveCount(1);

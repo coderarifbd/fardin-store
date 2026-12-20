@@ -102,6 +102,11 @@ async function main() {
       accounts.map((a) => [a.id, a.balance.toFixed(2)]),
     );
 
+    const skuCounter = await db.counter.findUnique({
+      where: { key: "product_sku" },
+      select: { value: true },
+    });
+
     const today = dayRange(dhakaNow());
     const baselinePnl = await getProfitAndLoss(today.start, today.end);
 
@@ -113,6 +118,7 @@ async function main() {
         customerId: cust.id,
         createdCategoryId,
         baselineAccounts,
+        baselineSkuCounter: skuCounter?.value ?? 0,
         baselinePnl,
       }),
     );
@@ -120,9 +126,13 @@ async function main() {
   }
 
   if (cmd === "inspect") {
-    const { sku, ownerId, customerId, supplierId } = payload;
+    const { sku, barcode, ownerId, customerId, supplierId } = payload;
     const [product, latestSale, customer, supplier] = await Promise.all([
-      sku ? db.product.findUnique({ where: { sku } }) : null,
+      sku
+        ? db.product.findUnique({ where: { sku } })
+        : barcode
+          ? db.product.findUnique({ where: { barcode } })
+          : null,
       ownerId
         ? db.sale.findFirst({
             where: { createdById: ownerId },
@@ -167,6 +177,7 @@ async function main() {
   if (cmd === "cleanup") {
     const {
       sku,
+      barcode,
       ownerId,
       cashierId,
       ownerPhone,
@@ -177,11 +188,17 @@ async function main() {
       employeeName,
       expenseNote,
       baselineAccounts,
+      baselineSkuCounter,
     } = payload;
 
     const e2eProduct = sku
       ? await db.product.findUnique({ where: { sku }, select: { id: true } })
-      : null;
+      : barcode
+        ? await db.product.findUnique({
+            where: { barcode },
+            select: { id: true },
+          })
+        : null;
     const e2eEmployee = employeeName
       ? await db.employee.findFirst({
           where: { name: employeeName },
@@ -371,6 +388,14 @@ async function main() {
             data: { balance: bal },
           });
         }
+      }
+
+      if (typeof baselineSkuCounter === "number") {
+        await tx.counter.upsert({
+          where: { key: "product_sku" },
+          create: { key: "product_sku", value: baselineSkuCounter },
+          update: { value: baselineSkuCounter },
+        });
       }
     });
 

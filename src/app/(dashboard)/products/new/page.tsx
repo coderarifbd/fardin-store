@@ -2,13 +2,11 @@ import { Suspense } from "react";
 import { ProductForm } from "@/components/forms/product-form";
 import { requirePageRole } from "@/lib/auth-helpers";
 import { listBrands, listCategories, listUnits } from "@/lib/services/catalog";
-import { suggestNextSku } from "@/lib/services/product";
 import { getFullSettings } from "@/lib/services/setting";
 
 async function NewProductContent() {
   await requirePageRole("OWNER", "MANAGER");
-  const [suggestedSku, units, categories, brands, settings] = await Promise.all([
-    suggestNextSku(),
+  const [units, categories, brands, settings] = await Promise.all([
     listUnits(),
     listCategories(),
     listBrands(),
@@ -18,7 +16,6 @@ async function NewProductContent() {
   return (
     <ProductForm
       mode="create"
-      suggestedSku={suggestedSku}
       defaultLowStock={settings.defaultLowStock}
       units={units}
       categories={categories}

@@ -100,12 +100,11 @@ async function main() {
       console.log("Replaced previous meter-based demo P-0001 with yard-based demo.");
     }
 
-    if (!(await prisma.product.findUnique({ where: { sku: "P-0001" } }))) {
-      await createProduct(
+    if (!(await prisma.product.findFirst({ where: { name: "1.5 RM Wire" } }))) {
+      const createdWire = await createProduct(
         {
           name: "1.5 RM Wire",
           nameBn: "১.৫ আরএম তার",
-          sku: "P-0001",
           barcode: "",
           categoryId: houseWiring.id,
           brandId: brb.id,
@@ -156,19 +155,18 @@ async function main() {
         prisma,
       );
       console.log(
-        "Created demo product: ১.৫ আরএম তার (P-0001, base গজ, 3 কয়েল = 300 গজ, avgCost 18/গজ)",
+        `Created demo product: ১.৫ আরএম তার (${createdWire.sku}, base গজ, 3 কয়েল = 300 গজ, avgCost 18/গজ)`,
       );
     } else {
       console.log("Skipped existing demo product: P-0001");
     }
 
     // 2. "সুইচ (ওয়ান-ওয়ে)" — base পিস, unit বক্স factor 20; opening 3 বক্স
-    if (!(await prisma.product.findUnique({ where: { sku: "P-0002" } }))) {
-      await createProduct(
+    if (!(await prisma.product.findFirst({ where: { name: "One-Way Switch" } }))) {
+      const createdSwitch = await createProduct(
         {
           name: "One-Way Switch",
           nameBn: "সুইচ (ওয়ান-ওয়ে)",
-          sku: "P-0002",
           barcode: "",
           categoryId: switchCat.id,
           brandId: walton.id,
@@ -202,18 +200,17 @@ async function main() {
         owner.id,
         prisma,
       );
-      console.log("Created demo product: সুইচ (ওয়ান-ওয়ে) (P-0002)");
+      console.log(`Created demo product: সুইচ (ওয়ান-ওয়ে) (${createdSwitch.sku})`);
     } else {
       console.log("Skipped existing demo product: P-0002");
     }
 
     // 3. "এলইডি বাল্ব ১২W" — base পিস; opening 50 পিস
-    if (!(await prisma.product.findUnique({ where: { sku: "P-0003" } }))) {
-      await createProduct(
+    if (!(await prisma.product.findFirst({ where: { name: "LED Bulb 12W" } }))) {
+      const createdBulb = await createProduct(
         {
           name: "LED Bulb 12W",
           nameBn: "এলইডি বাল্ব ১২W",
-          sku: "P-0003",
           barcode: "",
           categoryId: lightingCat.id,
           brandId: superstar.id,
@@ -239,7 +236,7 @@ async function main() {
         owner.id,
         prisma,
       );
-      console.log("Created demo product: এলইডি বাল্ব ১২W (P-0003)");
+      console.log(`Created demo product: এলইডি বাল্ব ১২W (${createdBulb.sku})`);
     } else {
       console.log("Skipped existing demo product: P-0003");
     }

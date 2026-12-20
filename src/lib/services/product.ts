@@ -152,24 +152,65 @@ export function resolveProductUnits(
   return resolved;
 }
 
-export async function suggestNextSku(): Promise<string> {
-  const products = await db.product.findMany({
+export const PRODUCT_SKU_COUNTER_KEY = "product_sku";
+
+/**
+ * Formats a positive integer counter value into a product SKU:
+ * 1 -> "P-0001", 5 -> "P-0005", 9999 -> "P-9999", 10000 -> "P-10000".
+ */
+export function formatProductSku(num: number): string {
+  return `P-${String(num).padStart(4, "0")}`;
+}
+
+/**
+ * Atomically allocates the next sequential product SKU inside a Prisma transaction.
+ * - Initializes the counter from the highest existing `P-<digits>` SKU if missing.
+ * - Uses PostgreSQL row-level atomic increment (`upsert` / `increment: 1`) so
+ *   concurrent saves never receive the same SKU.
+ * - Numbers are never reused even if products are deactivated.
+ */
+export async function nextProductSku(
+  tx: Pick<Prisma.TransactionClient, "counter" | "product">,
+): Promise<string> {
+  const existing = await tx.counter.findUnique({
+    where: { key: PRODUCT_SKU_COUNTER_KEY },
+    select: { value: true },
+  });
+
+  if (existing) {
+    const updated = await tx.counter.update({
+      where: { key: PRODUCT_SKU_COUNTER_KEY },
+      data: { value: { increment: 1 } },
+      select: { value: true },
+    });
+    return formatProductSku(updated.value);
+  }
+
+  // First-use initialization fallback (e.g. fresh DB or mocked unit test)
+  const products = await tx.product.findMany({
     where: { sku: { startsWith: "P-" } },
     select: { sku: true },
   });
 
   let maxNum = 0;
   for (const p of products) {
-    const match = /^P-(\d+)$/.exec(p.sku);
+    const match = /^P-(\d+)$/i.exec(p.sku.trim());
     if (match) {
-      const n = Number(match[1]);
+      const n = Number.parseInt(match[1], 10);
       if (Number.isFinite(n) && n > maxNum) {
         maxNum = n;
       }
     }
   }
 
-  return `P-${String(maxNum + 1).padStart(4, "0")}`;
+  const upserted = await tx.counter.upsert({
+    where: { key: PRODUCT_SKU_COUNTER_KEY },
+    create: { key: PRODUCT_SKU_COUNTER_KEY, value: maxNum + 1 },
+    update: { value: { increment: 1 } },
+    select: { value: true },
+  });
+
+  return formatProductSku(upserted.value);
 }
 
 export interface ProductListItem {
@@ -463,7 +504,6 @@ export async function createProduct(
   actorId: string,
   prismaClient: typeof db = db,
 ): Promise<{ id: string; sku: string; stockQty: string; avgCost: string }> {
-  const sku = input.sku.trim();
   const barcode = input.barcode?.trim() || null;
   const brandId = input.brandId?.trim() || null;
   const minStock =
@@ -471,21 +511,14 @@ export async function createProduct(
       ? toDec(input.minStock.trim()).toDecimalPlaces(3, Decimal.ROUND_HALF_UP)
       : new Decimal(0);
 
-  const [existingSku, existingBarcode] = await Promise.all([
-    prismaClient.product.findUnique({ where: { sku }, select: { id: true } }),
-    barcode
-      ? prismaClient.product.findUnique({
-          where: { barcode },
-          select: { id: true },
-        })
-      : Promise.resolve(null),
-  ]);
-
-  if (existingSku) {
-    throw new Error("এই SKU দিয়ে আগেই একটি প্রোডাক্ট তৈরি করা আছে");
-  }
-  if (existingBarcode) {
-    throw new Error("এই বারকোডটি অন্য প্রোডাক্টে ব্যবহৃত হচ্ছে");
+  if (barcode) {
+    const existingBarcode = await prismaClient.product.findUnique({
+      where: { barcode },
+      select: { id: true },
+    });
+    if (existingBarcode) {
+      throw new Error("এই বারকোডটি অন্য প্রোডাক্টে ব্যবহৃত হচ্ছে");
+    }
   }
 
   const unitIds = Array.from(
@@ -537,6 +570,8 @@ export async function createProduct(
   }
 
   const created = await prismaClient.$transaction(async (tx) => {
+    const sku = await nextProductSku(tx);
+
     const product = await tx.product.create({
       data: {
         sku,
@@ -631,23 +666,12 @@ export async function updateProduct(
     throw new Error("স্টক মুভমেন্ট থাকার পর বেস ইউনিট পরিবর্তন করা যাবে না");
   }
 
-  const sku = input.sku.trim();
   const barcode = input.barcode?.trim() || null;
   const brandId = input.brandId?.trim() || null;
   const minStock =
     input.minStock && input.minStock.trim() !== ""
       ? toDec(input.minStock.trim()).toDecimalPlaces(3, Decimal.ROUND_HALF_UP)
       : new Decimal(0);
-
-  if (sku !== existing.sku) {
-    const dupSku = await db.product.findUnique({
-      where: { sku },
-      select: { id: true },
-    });
-    if (dupSku) {
-      throw new Error("এই SKU টি অন্য প্রোডাক্টে ব্যবহৃত হচ্ছে");
-    }
-  }
 
   if (barcode && barcode !== existing.barcode) {
     const dupBarcode = await db.product.findUnique({
@@ -681,7 +705,6 @@ export async function updateProduct(
     const updated = await tx.product.update({
       where: { id: input.id },
       data: {
-        sku,
         barcode,
         name: input.name.trim(),
         nameBn: input.nameBn?.trim() || null,

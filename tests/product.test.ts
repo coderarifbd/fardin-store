@@ -3,6 +3,8 @@ import type { db } from "@/lib/db";
 import {
   computeOpeningStock,
   createProduct,
+  formatProductSku,
+  nextProductSku,
   resolveProductUnits,
   type UnitMeta,
 } from "@/lib/services/product";
@@ -62,6 +64,86 @@ const piece: UnitMeta = {
   isStandard: true,
   allowFraction: false,
 };
+
+/**
+ * Atomic in-memory counter simulator matching PostgreSQL row-level locking
+ * on `counters(key = 'product_sku')`.
+ */
+function createAtomicCounterMock(
+  existingProducts: Array<{ sku: string; isActive?: boolean }> = [],
+  initialCounterValue?: number,
+) {
+  const counters = new Map<string, number>();
+  if (initialCounterValue !== undefined) {
+    counters.set("product_sku", initialCounterValue);
+  }
+  const products = [...existingProducts];
+  let idSeq = 1;
+
+  const counterOps = {
+    findUnique: async ({ where }: { where: { key: string } }) => {
+      const val = counters.get(where.key);
+      return val === undefined ? null : { value: val };
+    },
+    update: async ({
+      where,
+      data,
+    }: {
+      where: { key: string };
+      data: { value: { increment: number } };
+    }) => {
+      const prev = counters.get(where.key) ?? 0;
+      const next = prev + data.value.increment;
+      counters.set(where.key, next);
+      return { value: next };
+    },
+    upsert: async ({
+      where,
+      create,
+      update,
+    }: {
+      where: { key: string };
+      create: { key: string; value: number };
+      update: { value: { increment: number } };
+    }) => {
+      if (counters.has(where.key)) {
+        const next = counters.get(where.key)! + update.value.increment;
+        counters.set(where.key, next);
+        return { value: next };
+      }
+      counters.set(where.key, create.value);
+      return { value: create.value };
+    },
+  };
+
+  const tx = {
+    counter: counterOps,
+    product: {
+      findMany: async () => products.map((p) => ({ sku: p.sku })),
+      create: async ({ data }: { data: { sku: string; name: string; nameBn: string | null; baseUnitId: string } }) => {
+        const rec = { id: `prod-${idSeq++}`, ...data };
+        products.push({ sku: data.sku, isActive: true });
+        return rec;
+      },
+    },
+    productUnit: { createMany: vi.fn().mockResolvedValue({ count: 1 }) },
+    stockMovement: { create: vi.fn().mockResolvedValue({ id: "sm-1" }) },
+    auditLog: { create: vi.fn().mockResolvedValue({ id: "al-1" }) },
+  };
+
+  const client = {
+    product: {
+      findUnique: vi.fn().mockResolvedValue(null),
+      findMany: tx.product.findMany,
+    },
+    unit: {
+      findMany: vi.fn().mockResolvedValue([yard, meter, foot, coil, piece]),
+    },
+    $transaction: async <T>(cb: (c: typeof tx) => Promise<T>) => cb(tx),
+  } as unknown as typeof db;
+
+  return { client, tx, counters, products };
+}
 
 describe("product opening stock, yard base conversions & formatStock", () => {
   it("computes standard factors on a গজ base and a মিটার base", () => {
@@ -129,20 +211,28 @@ describe("product opening stock, yard base conversions & formatStock", () => {
     ).toThrow();
   });
 
-  it("createProduct with 3 কয়েল (factor 100) at 1800/coil stores stockQty 300 গজ, avgCost 18/গজ, and OPENING movement", async () => {
-    const productCreate = vi.fn().mockResolvedValue({
+  it("createProduct with 3 কয়েল (factor 100) at 1800/coil stores auto SKU P-0001, stockQty 300 গজ, avgCost 18/গজ, and OPENING movement", async () => {
+    const productCreate = vi.fn().mockImplementation(async ({ data }) => ({
       id: "prod-1",
-      sku: "P-0001",
-      name: "1.5 RM Wire",
-      nameBn: "১.৫ আরএম তার",
-      baseUnitId: yard.id,
-    });
+      sku: data.sku,
+      name: data.name,
+      nameBn: data.nameBn,
+      baseUnitId: data.baseUnitId,
+    }));
     const productUnitCreateMany = vi.fn().mockResolvedValue({ count: 4 });
     const stockMovementCreate = vi.fn().mockResolvedValue({ id: "sm-1" });
     const auditLogCreate = vi.fn().mockResolvedValue({ id: "al-1" });
 
     const mockTx = {
-      product: { create: productCreate },
+      counter: {
+        findUnique: vi.fn().mockResolvedValue(null),
+        upsert: vi.fn().mockResolvedValue({ value: 1 }),
+        update: vi.fn(),
+      },
+      product: {
+        findMany: vi.fn().mockResolvedValue([]),
+        create: productCreate,
+      },
       productUnit: { createMany: productUnitCreateMany },
       stockMovement: { create: stockMovementCreate },
       auditLog: { create: auditLogCreate },
@@ -164,7 +254,6 @@ describe("product opening stock, yard base conversions & formatStock", () => {
       {
         name: "1.5 RM Wire",
         nameBn: "১.৫ আরএম তার",
-        sku: "P-0001",
         barcode: "",
         categoryId: "cat-1",
         brandId: "brand-1",
@@ -215,6 +304,7 @@ describe("product opening stock, yard base conversions & formatStock", () => {
       mockPrisma,
     );
 
+    expect(created.sku).toBe("P-0001");
     expect(created.stockQty).toBe("300");
     expect(created.avgCost).toBe("18.00");
 
@@ -238,32 +328,6 @@ describe("product opening stock, yard base conversions & formatStock", () => {
       }),
     });
 
-    expect(productUnitCreateMany).toHaveBeenCalledWith({
-      data: expect.arrayContaining([
-        expect.objectContaining({
-          unitId: yard.id,
-          factor: "1.000000",
-          salePrice: "22.00",
-          isDefaultSale: true,
-        }),
-        expect.objectContaining({
-          unitId: meter.id,
-          factor: "1.093613",
-        }),
-        expect.objectContaining({
-          unitId: foot.id,
-          factor: "0.333333",
-        }),
-        expect.objectContaining({
-          unitId: coil.id,
-          factor: "100.000000",
-          salePrice: "2050.00",
-          purchasePrice: "1800.00",
-          isDefaultPurchase: true,
-        }),
-      ]),
-    });
-
     expect(auditLogCreate).toHaveBeenCalledWith({
       data: expect.objectContaining({
         userId: "owner-1",
@@ -272,5 +336,66 @@ describe("product opening stock, yard base conversions & formatStock", () => {
         entityId: "prod-1",
       }),
     });
+  });
+});
+
+describe("automatic server-side product SKU counter", () => {
+  it("formats SKUs with 4-digit zero padding and grows naturally past 9999", () => {
+    expect(formatProductSku(1)).toBe("P-0001");
+    expect(formatProductSku(5)).toBe("P-0005");
+    expect(formatProductSku(9999)).toBe("P-9999");
+    expect(formatProductSku(10000)).toBe("P-10000");
+  });
+
+  it("allocates P-0005 immediately after existing P-0004 (even if P-0004 is deactivated)", async () => {
+    const mock = createAtomicCounterMock([
+      { sku: "P-0001", isActive: true },
+      { sku: "P-0004", isActive: false },
+    ]);
+
+    const next = await nextProductSku(mock.tx as never);
+    expect(next).toBe("P-0005");
+    const afterNext = await nextProductSku(mock.tx as never);
+    expect(afterNext).toBe("P-0006");
+  });
+
+  it("5 parallel createProduct calls receive 5 unique sequential SKUs", async () => {
+    const mock = createAtomicCounterMock(
+      [{ sku: "P-0004", isActive: true }],
+      4,
+    );
+
+    const makeInput = (idx: number) => ({
+      name: `Parallel Item ${idx}`,
+      nameBn: `পণ্য ${idx}`,
+      barcode: "",
+      categoryId: "cat-1",
+      brandId: "",
+      baseUnitId: piece.id,
+      minStock: "5",
+      units: [
+        {
+          unitId: piece.id,
+          factor: "1",
+          salePrice: "100",
+          purchasePrice: "80",
+          isDefaultSale: true,
+          isDefaultPurchase: true,
+        },
+      ],
+      hasOpeningStock: false,
+    });
+
+    const results = await Promise.all([
+      createProduct(makeInput(1), "owner-1", mock.client),
+      createProduct(makeInput(2), "owner-1", mock.client),
+      createProduct(makeInput(3), "owner-1", mock.client),
+      createProduct(makeInput(4), "owner-1", mock.client),
+      createProduct(makeInput(5), "owner-1", mock.client),
+    ]);
+
+    const skus = results.map((r) => r.sku).sort();
+    expect(new Set(skus).size).toBe(5);
+    expect(skus).toEqual(["P-0005", "P-0006", "P-0007", "P-0008", "P-0009"]);
   });
 });

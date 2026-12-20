@@ -120,8 +120,43 @@ function createMockImportDb() {
   }> = [];
   const auditLogs: Array<{ action: string; entity: string; after?: unknown }> =
     [];
+  const counters = new Map<string, number>();
 
   const tx = {
+    counter: {
+      findUnique: async ({ where }: { where: { key: string } }) => {
+        const val = counters.get(where.key);
+        return val === undefined ? null : { value: val };
+      },
+      update: async ({
+        where,
+        data,
+      }: {
+        where: { key: string };
+        data: { value: { increment: number } };
+      }) => {
+        const next = (counters.get(where.key) ?? 0) + data.value.increment;
+        counters.set(where.key, next);
+        return { value: next };
+      },
+      upsert: async ({
+        where,
+        create,
+        update,
+      }: {
+        where: { key: string };
+        create: { key: string; value: number };
+        update: { value: { increment: number } };
+      }) => {
+        if (counters.has(where.key)) {
+          const next = counters.get(where.key)! + update.value.increment;
+          counters.set(where.key, next);
+          return { value: next };
+        }
+        counters.set(where.key, create.value);
+        return { value: create.value };
+      },
+    },
     unit: {
       findMany: async () => SEEDED_UNITS,
     },
@@ -291,13 +326,13 @@ function createMockImportDb() {
 }
 
 describe("Phase 13 — Bulk Import", () => {
-  it("imports a 3-row product sheet (with a coil unit) with exact stockQty & avgCost and avoids duplicating opening stock on re-upload", async () => {
+  it("imports a 3-row product sheet with blank SKUs (auto-numbered P-0001..P-0003), creates exact stockQty & avgCost, and avoids duplicating opening stock on re-upload", async () => {
     const mock = createMockImportDb();
 
     const buf = await makeProductWorkbookBuffer([
       // Wire with coil (factor 100) + foot (auto standardFactor), opening 3 coils @ 1800 => 300 yd, avgCost 18.00
       [
-        "W-15",
+        "",
         "1.5 RM Wire",
         "১.৫ আরএম তার",
         "তার",
@@ -324,7 +359,7 @@ describe("Phase 13 — Bulk Import", () => {
       ],
       // Switch with box (factor 20), opening 2 boxes @ 640 => 40 pc, avgCost 32.00
       [
-        "SW-01",
+        "",
         "One-Way Switch",
         "ওয়ান-ওয়ে সুইচ",
         "সুইচ",
@@ -351,7 +386,7 @@ describe("Phase 13 — Bulk Import", () => {
       ],
       // LED bulb 50 pc @ 120 => 50 pc, avgCost 120.00
       [
-        "LED-12",
+        "",
         "LED Bulb 12W",
         "এলইডি বাল্ব ১২W",
         "লাইট",
@@ -382,14 +417,22 @@ describe("Phase 13 — Bulk Import", () => {
     expect(preview.totalRows).toBe(3);
     expect(preview.errorRows).toBe(0);
     expect(preview.validRows).toBe(3);
+    expect(preview.productRows?.[0]?.sku).toBe("স্বয়ংক্রিয়");
 
     const res1 = await commitImport("products", buf, "owner-1", mock.client);
     expect(res1.createdCount).toBe(3);
     expect(res1.updatedCount).toBe(0);
     expect(res1.openingStockCount).toBe(3);
 
+    // Verify auto-numbered sequential SKUs P-0001, P-0002, P-0003
+    expect(mock.state.products.map((p) => p.sku)).toEqual([
+      "P-0001",
+      "P-0002",
+      "P-0003",
+    ]);
+
     // Verify wire stock & avgCost
-    const wire = mock.state.products.find((p) => p.sku === "W-15")!;
+    const wire = mock.state.products.find((p) => p.sku === "P-0001")!;
     expect(wire.stockQty).toBe("300.000");
     expect(wire.avgCost).toBe("18.00");
 
@@ -404,11 +447,11 @@ describe("Phase 13 — Bulk Import", () => {
     ).toBeCloseTo(1 / 3, 4);
 
     // Verify switch & LED
-    const sw = mock.state.products.find((p) => p.sku === "SW-01")!;
+    const sw = mock.state.products.find((p) => p.sku === "P-0002")!;
     expect(sw.stockQty).toBe("40.000");
     expect(sw.avgCost).toBe("32.00");
 
-    const led = mock.state.products.find((p) => p.sku === "LED-12")!;
+    const led = mock.state.products.find((p) => p.sku === "P-0003")!;
     expect(led.stockQty).toBe("50.000");
     expect(led.avgCost).toBe("120.00");
 
@@ -416,8 +459,89 @@ describe("Phase 13 — Bulk Import", () => {
     expect(mock.state.stockMovements).toHaveLength(3);
     expect(mock.state.auditLogs).toHaveLength(1);
 
-    // Re-uploading the exact same file produces 0 changes and NEVER duplicates opening stock!
-    const res2 = await commitImport("products", buf, "owner-1", mock.client);
+    // Re-uploading the existing SKUs produces 0 changes and NEVER duplicates opening stock!
+    const existingBuf = await makeProductWorkbookBuffer([
+      [
+        "P-0001",
+        "1.5 RM Wire",
+        "১.৫ আরএম তার",
+        "তার",
+        "BRB",
+        "গজ",
+        20,
+        22,
+        18,
+        "কয়েল",
+        100,
+        2050,
+        1800,
+        "ফুট",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        3,
+        "কয়েল",
+        1800,
+      ],
+      [
+        "P-0002",
+        "One-Way Switch",
+        "ওয়ান-ওয়ে সুইচ",
+        "সুইচ",
+        "Superstar",
+        "পিস",
+        10,
+        45,
+        32,
+        "বক্স",
+        20,
+        850,
+        640,
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        2,
+        "বক্স",
+        640,
+      ],
+      [
+        "P-0003",
+        "LED Bulb 12W",
+        "এলইডি বাল্ব ১২W",
+        "লাইট",
+        "Walton",
+        "পিস",
+        15,
+        160,
+        120,
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        50,
+        "পিস",
+        120,
+      ],
+    ]);
+
+    const res2 = await commitImport("products", existingBuf, "owner-1", mock.client);
     expect(res2.createdCount).toBe(0);
     expect(res2.updatedCount).toBe(0);
     expect(res2.unchangedCount).toBe(3);
@@ -426,13 +550,13 @@ describe("Phase 13 — Bulk Import", () => {
     expect(wire.stockQty).toBe("300.000");
   });
 
-  it("blocks import when any row has invalid unit, duplicate SKU, or fractional piece qty", async () => {
+  it("blocks import when a non-blank SKU does not exist in DB, or unit/qty is invalid", async () => {
     const mock = createMockImportDb();
 
     const invalidBuf = await makeProductWorkbookBuffer([
-      // Fractional opening qty on piece (allowFraction = false)
+      // Non-existent SKU + fractional opening qty on piece (allowFraction = false)
       [
-        "BAD-1",
+        "P-9999",
         "Socket",
         "সকেট",
         "সুইচ",
@@ -457,9 +581,9 @@ describe("Phase 13 — Bulk Import", () => {
         "পিস",
         60,
       ],
-      // Duplicate SKU + unknown base unit
+      // Blank SKU + unknown base unit
       [
-        "BAD-1",
+        "",
         "Unknown Unit Item",
         "",
         "অন্যান্য",
@@ -493,7 +617,9 @@ describe("Phase 13 — Bulk Import", () => {
     );
     expect(preview.totalRows).toBe(2);
     expect(preview.errorRows).toBe(2);
-    expect(preview.productRows?.[0].errors.length).toBeGreaterThan(0);
+    expect(preview.productRows?.[0].errors).toContain(
+      "এই SKU পাওয়া যায়নি, নতুন পণ্যের জন্য ঘর খালি রাখুন",
+    );
     expect(preview.productRows?.[1].errors.length).toBeGreaterThan(0);
 
     await expect(
@@ -534,6 +660,7 @@ describe("Phase 13 — Backup ZIP", () => {
         },
       },
       setting: { findMany: async () => [{ id: "s1", shopName: "ফারদিন স্টোর" }] },
+      counter: { findMany: async () => [{ key: "product_sku", value: 4 }] },
       unit: { findMany: async () => SEEDED_UNITS },
       category: { findMany: emptyFindMany },
       brand: { findMany: emptyFindMany },

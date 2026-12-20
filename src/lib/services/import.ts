@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { dhakaNow } from "@/lib/dates";
 import { div, round2, toDec } from "@/lib/money";
 import { writeAuditLog } from "@/lib/services/audit";
+import { nextProductSku } from "@/lib/services/product";
 import { standardFactor, toBase, validateQty } from "@/lib/units-core";
 
 export type ImportEntityType = "products" | "customers" | "suppliers";
@@ -33,7 +34,7 @@ export interface ProductImportPreviewRow {
   openingSummary: string;
   errors: string[];
   _parsed?: {
-    sku: string;
+    sku: string | null;
     name: string;
     nameBn: string | null;
     categoryName: string;
@@ -77,7 +78,7 @@ export interface ImportCommitResult {
 const BD_PHONE_RE = /^01[3-9]\d{8}$/;
 
 export const PRODUCT_HEADERS = [
-  "SKU *",
+  "SKU (ঐচ্ছিক)",
   "পণ্যের নাম (ইংরেজি) *",
   "পণ্যের নাম (বাংলা)",
   "ক্যাটাগরি *",
@@ -226,7 +227,7 @@ export async function generateImportTemplate(
     ws.views = [{ state: "frozen", ySplit: 1 }];
 
     ws.addRow([
-      "P-1001",
+      "",
       "1.5 RM House Wire",
       "১.৫ আরএম তার",
       "তার",
@@ -252,7 +253,7 @@ export async function generateImportTemplate(
       1800,
     ]);
     ws.addRow([
-      "P-1002",
+      "",
       "One-Way Switch",
       "ওয়ান-ওয়ে সুইচ",
       "সুইচ ও সকেট",
@@ -416,7 +417,12 @@ export async function parseAndValidateImport(
     for (let r = 2; r <= ws.rowCount; r++) {
       const row = ws.getRow(r);
 
-      const skuRaw = readByHeader(row, headerMap, ["SKU *", "SKU"], 1);
+      const skuRaw = readByHeader(
+        row,
+        headerMap,
+        ["SKU (ঐচ্ছিক)", "SKU *", "SKU"],
+        1,
+      );
       const name = readByHeader(
         row,
         headerMap,
@@ -512,11 +518,18 @@ export async function parseAndValidateImport(
 
       const errors: string[] = [];
       const sku = skuRaw.toUpperCase();
-      if (!sku) errors.push("SKU আবশ্যক");
-      else if (seenSkus.has(sku)) {
-        errors.push(`ডুপ্লিকেট SKU (${sku}) এই ফাইলেই আছে`);
-      } else {
-        seenSkus.add(sku);
+      let mode: "CREATE" | "UPDATE" = "CREATE";
+      if (sku) {
+        if (seenSkus.has(sku)) {
+          errors.push(`ডুপ্লিকেট SKU (${sku}) এই ফাইলেই আছে`);
+        } else {
+          seenSkus.add(sku);
+        }
+        if (existingSkuSet.has(sku)) {
+          mode = "UPDATE";
+        } else {
+          errors.push("এই SKU পাওয়া যায়নি, নতুন পণ্যের জন্য ঘর খালি রাখুন");
+        }
       }
 
       if (!name) errors.push("পণ্যের নাম (ইংরেজি) আবশ্যক");
@@ -672,10 +685,6 @@ export async function parseAndValidateImport(
         }
       }
 
-      const mode: "CREATE" | "UPDATE" = existingSkuSet.has(sku)
-        ? "UPDATE"
-        : "CREATE";
-
       let openingQtyBase: string | null = null;
       let openingAvgCost: string | null = null;
       let openingSummary =
@@ -738,7 +747,7 @@ export async function parseAndValidateImport(
       rows.push({
         rowNumber: r,
         mode,
-        sku,
+        sku: sku || "স্বয়ংক্রিয়",
         name,
         nameBn: nameBnRaw || null,
         categoryName,
@@ -758,7 +767,7 @@ export async function parseAndValidateImport(
         _parsed:
           errors.length === 0 && baseUnit
             ? {
-                sku,
+                sku: sku || null,
                 name,
                 nameBn: nameBnRaw || null,
                 categoryName,
@@ -943,12 +952,14 @@ export async function commitImport(
           }
         }
 
-        const existing = await tx.product.findUnique({
-          where: { sku: parsed.sku },
-          include: {
-            productUnits: true,
-          },
-        });
+        const existing = parsed.sku
+          ? await tx.product.findUnique({
+              where: { sku: parsed.sku },
+              include: {
+                productUnits: true,
+              },
+            })
+          : null;
 
         if (existing) {
           // Check if anything actually changed — NEVER touch stockQty or avgCost!
@@ -1024,9 +1035,11 @@ export async function commitImport(
             parsed.openingQtyBase !== null &&
             toDec(parsed.openingQtyBase).gt(0);
 
+          const generatedSku = await nextProductSku(tx);
+
           const product = await tx.product.create({
             data: {
-              sku: parsed.sku,
+              sku: generatedSku,
               name: parsed.name,
               nameBn: parsed.nameBn,
               categoryId,

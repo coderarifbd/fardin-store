@@ -237,6 +237,11 @@ async function main() {
     const delStockMovements = (await tx.stockMovement.deleteMany()).count;
     const delProductUnits = (await tx.productUnit.deleteMany()).count;
     const delProducts = (await tx.product.deleteMany()).count;
+    await tx.counter.upsert({
+      where: { key: "product_sku" },
+      create: { key: "product_sku", value: 0 },
+      update: { value: 0 },
+    });
 
     // Delete child categories first, then parent categories
     const delChildCategories = (

@@ -695,3 +695,10 @@ model LoginAttempt {
   @@index([phone, failedAt])
   @@map("login_attempts")
 }
+
+model Counter {
+  key   String @id
+  value Int    @default(0)
+
+  @@map("counters")
+}

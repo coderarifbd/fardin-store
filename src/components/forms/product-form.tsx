@@ -40,7 +40,6 @@ import {
 
 interface ProductFormProps {
   mode: "create" | "edit";
-  suggestedSku?: string;
   defaultLowStock?: string;
   product?: ProductDetail;
   units: UnitListItem[];
@@ -50,7 +49,6 @@ interface ProductFormProps {
 
 export function ProductForm({
   mode,
-  suggestedSku,
   defaultLowStock,
   product,
   units,
@@ -114,7 +112,6 @@ export function ProductForm({
     defaultValues: {
       name: product?.name ?? "",
       nameBn: product?.nameBn ?? "",
-      sku: product?.sku ?? suggestedSku ?? "P-0001",
       barcode: product?.barcode ?? "",
       categoryId: product?.categoryId ?? categories[0]?.id ?? "",
       brandId: product?.brandId ?? "",
@@ -327,7 +324,6 @@ export function ProductForm({
           id: product.id,
           name: values.name,
           nameBn: values.nameBn,
-          sku: values.sku,
           barcode: values.barcode,
           categoryId: values.categoryId,
           brandId: values.brandId,
@@ -438,23 +434,25 @@ export function ProductForm({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="p-sku">SKU *</Label>
+            <Label htmlFor="p-sku">SKU (স্বয়ংক্রিয়)</Label>
             <Input
               id="p-sku"
-              placeholder="P-0001"
-              disabled={isPending}
-              {...register("sku")}
+              value={
+                mode === "edit" && product
+                  ? product.sku
+                  : "সেভ করার পর স্বয়ংক্রিয়ভাবে বসবে"
+              }
+              readOnly
+              disabled
+              className="bg-muted text-muted-foreground tabular-nums"
             />
-            {errors.sku && (
-              <p className="text-xs text-destructive">{errors.sku.message}</p>
-            )}
           </div>
 
           <div className="space-y-1.5">
             <Label htmlFor="p-barcode">বারকোড (ঐচ্ছিক)</Label>
             <Input
               id="p-barcode"
-              placeholder="বারকোড স্ক্যান বা টাইপ করুন"
+              placeholder="উৎপাদকের বারকোড স্ক্যান বা টাইপ করুন"
               disabled={isPending}
               {...register("barcode")}
             />

@@ -9,6 +9,7 @@ export const BACKUP_APP_VERSION = "0.1.0";
 export const BACKUP_TABLE_NAMES = [
   "users",
   "settings",
+  "counters",
   "units",
   "categories",
   "brands",
@@ -131,6 +132,7 @@ export async function createBackupZipBuffer(
   const [
     users,
     settings,
+    counters,
     units,
     categories,
     brands,
@@ -175,6 +177,7 @@ export async function createBackupZipBuffer(
       orderBy: { createdAt: "asc" },
     }),
     prismaClient.setting.findMany({ orderBy: { createdAt: "asc" } }),
+    prismaClient.counter.findMany({ orderBy: { key: "asc" } }),
     prismaClient.unit.findMany({ orderBy: { createdAt: "asc" } }),
     prismaClient.category.findMany({ orderBy: { createdAt: "asc" } }),
     prismaClient.brand.findMany({ orderBy: { createdAt: "asc" } }),
@@ -210,6 +213,7 @@ export async function createBackupZipBuffer(
   const tables: Record<BackupTableName, unknown[]> = {
     users,
     settings,
+    counters,
     units,
     categories,
     brands,
@@ -332,6 +336,7 @@ export async function restoreBackupFromZip(
   const [
     users,
     settings,
+    counters,
     units,
     categories,
     brands,
@@ -392,7 +397,7 @@ export async function restoreBackupFromZip(
       }
     }
 
-    // 2. Settings (upsert first setting or create)
+    // 2. Settings & Counters
     if (settings.length > 0) {
       await tx.setting.deleteMany();
       const rows = settings.map((r) => reviveDates(r, COMMON_DATES));
@@ -400,6 +405,14 @@ export async function restoreBackupFromZip(
       await tx.setting.createMany({ data: rows as any, skipDuplicates: true });
       restoredCounts.settings = rows.length;
       totalRowsRestored += rows.length;
+    }
+
+    if (counters.length > 0) {
+      await tx.counter.deleteMany();
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await tx.counter.createMany({ data: counters as any, skipDuplicates: true });
+      restoredCounts.counters = counters.length;
+      totalRowsRestored += counters.length;
     }
 
     // 3. Base catalogs (replace seeded defaults cleanly since DB has no business data)
