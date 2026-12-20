@@ -58,7 +58,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     href: "/products",
     label: "প্রোডাক্ট",
     icon: "products",
-    roles: ["OWNER", "MANAGER"],
+    roles: ["OWNER", "MANAGER", "CASHIER"],
   },
   {
     href: "/stock",

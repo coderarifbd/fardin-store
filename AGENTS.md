@@ -19,7 +19,7 @@ and daily / monthly / yearly income-expense reports.
 - Currency is BDT. Display as `৳ 1,23,456.00` (Indian digit grouping).
 
 ## Units (most important rule)
-- Every product has ONE base unit (e.g. wire = meter, switch = piece). Stock is ALWAYS stored in base units.
+- Every product has ONE base unit (e.g. wire = yard/গজ, switch = piece). This shop sells wire mainly in গজ and buys it in কয়েল. Stock is ALWAYS stored in base units.
 - Standard units have fixed conversion: meter = 1, foot (ফুট) = 0.3048, yard (গজ) = 0.9144, inch = 0.0254.
 - Pack units (coil/কয়েল, box/বক্স, roll/রোল, dozen) have a per-product factor in `ProductUnit.factor`.
 - All conversion goes through `src/lib/units.ts` — never convert inline.

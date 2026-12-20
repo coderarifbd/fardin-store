@@ -43,7 +43,13 @@ describe("login rate limiter", () => {
 describe("role navigation visibility", () => {
   it("shows only allowed items per role", () => {
     const cashierHrefs = getNavItemsForRole("CASHIER").map((i) => i.href);
-    expect(cashierHrefs).toEqual(["/", "/pos", "/sales", "/customers"]);
+    expect(cashierHrefs).toEqual([
+      "/",
+      "/pos",
+      "/sales",
+      "/products",
+      "/customers",
+    ]);
 
     const managerHrefs = getNavItemsForRole("MANAGER").map((i) => i.href);
     expect(managerHrefs).not.toContain("/settings");
