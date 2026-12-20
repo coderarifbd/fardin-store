@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Decimal from "decimal.js";
 import {
   AlertCircle,
+  Banknote,
   Check,
   CheckCircle2,
   ChevronsUpDown,
@@ -18,6 +19,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { createSaleAction } from "@/actions/sale";
+import { PartyPaymentDialog } from "@/components/forms/party-payment-dialog";
 import { QuickCustomer } from "@/components/forms/quick-customer";
 import { SaleMemo, type MemoPrintMode } from "@/components/print/sale-memo";
 import { Badge } from "@/components/ui/badge";
@@ -136,6 +138,7 @@ export function PosTerminal({
   const [customerId, setCustomerId] = useState(walkInCustomer?.id ?? "");
   const [customerOpen, setCustomerOpen] = useState(false);
   const [customerQuery, setCustomerQuery] = useState("");
+  const [duePaymentOpen, setDuePaymentOpen] = useState(false);
 
   const [cart, setCart] = useState<CartLine[]>([]);
   const [invoiceDiscount, setInvoiceDiscount] = useState("");
@@ -862,6 +865,29 @@ export function PosTerminal({
                   </div>
                 </PopoverContent>
               </Popover>
+
+              {selectedCustomer &&
+                !selectedCustomer.isWalkIn &&
+                toDec(selectedCustomer.balance).gt(0) && (
+                  <div className="flex items-center justify-between gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-2.5 py-1.5 text-xs">
+                    <span>
+                      বর্তমান বাকি:{" "}
+                      <strong className="font-mono text-destructive">
+                        {formatBDT(selectedCustomer.balance)}
+                      </strong>
+                    </span>
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      onClick={() => setDuePaymentOpen(true)}
+                      disabled={isPending}
+                    >
+                      <Banknote className="mr-1 size-3" />
+                      বাকি আদায়
+                    </Button>
+                  </div>
+                )}
             </CardContent>
           </Card>
 
@@ -1336,8 +1362,25 @@ export function PosTerminal({
         </DialogContent>
       </Dialog>
 
+      {/* Customer Due Payment Dialog */}
+      <PartyPaymentDialog
+        open={duePaymentOpen}
+        onOpenChange={setDuePaymentOpen}
+        partyType="CUSTOMER"
+        partyId={selectedCustomer && !selectedCustomer.isWalkIn ? selectedCustomer.id : null}
+        onSuccess={(receipt) => {
+          setCustomers((prev) =>
+            prev.map((c) =>
+              c.id === receipt.partyId
+                ? { ...c, balance: receipt.remainingDue }
+                : c,
+            ),
+          );
+        }}
+      />
+
       {/* Printable Memo Container */}
-      {completedSale && (
+      {completedSale && !duePaymentOpen && (
         <SaleMemo
           sale={completedSale}
           shop={shop}

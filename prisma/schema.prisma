@@ -475,10 +475,12 @@ model Transaction {
   direction   TxnDirection
   amount      Decimal      @db.Decimal(14, 2)
   category    TxnCategory
+  status      DocStatus    @default(POSTED)
   refType     String?
   refId       String?
   partyType   PartyType?
   partyId     String?
+  allocations Json?
   note        String?
   createdById String
   createdAt   DateTime     @default(now())

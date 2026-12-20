@@ -8,13 +8,14 @@ import {
   useTable,
   type ColumnDef,
 } from "@tanstack/react-table";
-import { Eye, Loader2, Pencil, Plus, Power, Search } from "lucide-react";
+import { Banknote, Eye, Loader2, Pencil, Plus, Power, Search } from "lucide-react";
 import { toast } from "sonner";
 import {
   toggleCustomerActiveAction,
   toggleSupplierActiveAction,
 } from "@/actions/party";
 import { PartyFormDialog } from "@/components/forms/party-form-dialog";
+import { PartyPaymentDialog } from "@/components/forms/party-payment-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { LinkButton } from "@/components/ui/link-button";
@@ -77,6 +78,7 @@ export function PartiesTable({
   const [searchInput, setSearchInput] = useState(initialFilters.search);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<PartyListItem | null>(null);
+  const [paymentPartyId, setPaymentPartyId] = useState<string | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [, startToggle] = useTransition();
 
@@ -205,6 +207,19 @@ export function PartiesTable({
           const p = row.original;
           return (
             <div className="flex justify-end gap-1">
+              {p.isActive && toDec(p.balance).gt(0) && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => setPaymentPartyId(p.id)}
+                  title={isSupplier ? "পরিশোধ" : "বাকি আদায়"}
+                >
+                  <Banknote className="size-3.5" />
+                  <span className="hidden xl:inline">
+                    {isSupplier ? "পরিশোধ" : "বাকি আদায়"}
+                  </span>
+                </Button>
+              )}
               <LinkButton
                 variant="outline"
                 size="sm"
@@ -438,6 +453,15 @@ export function PartiesTable({
         onOpenChange={setDialogOpen}
         party={editing}
         canSetOpeningBalance={canSetOpeningBalance}
+      />
+
+      <PartyPaymentDialog
+        open={Boolean(paymentPartyId)}
+        onOpenChange={(open) => {
+          if (!open) setPaymentPartyId(null);
+        }}
+        partyType={partyType}
+        partyId={paymentPartyId}
       />
     </div>
   );

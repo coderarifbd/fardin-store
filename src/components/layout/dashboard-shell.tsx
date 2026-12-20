@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   BarChart3,
+  Banknote,
   Boxes,
   CalendarDays,
   Landmark,
@@ -54,6 +55,7 @@ const ICON_MAP: Record<NavIconKey, React.ComponentType<{ className?: string }>> 
   suppliers: Truck,
   expenses: Wallet,
   accounts: Landmark,
+  dues: Banknote,
   employees: UserCheck,
   reports: BarChart3,
   settings: Settings,

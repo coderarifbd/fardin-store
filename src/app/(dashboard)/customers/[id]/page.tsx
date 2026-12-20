@@ -5,6 +5,7 @@ import { PartyStatement } from "@/components/print/party-statement";
 import { requirePageRole } from "@/lib/auth-helpers";
 import { dayRange, DHAKA_TZ, dhakaNow, monthRange } from "@/lib/dates";
 import { getCustomerDetail } from "@/lib/services/party";
+import { getPartyRecentPayments } from "@/lib/services/payments";
 import { getShopInfo } from "@/lib/services/setting";
 
 interface CustomerDetailPageProps {
@@ -42,7 +43,7 @@ async function CustomerDetailContent({
   params,
   searchParams,
 }: CustomerDetailPageProps) {
-  await requirePageRole("OWNER", "MANAGER", "CASHIER");
+  const user = await requirePageRole("OWNER", "MANAGER", "CASHIER");
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   const { fromYmd, toYmd, range } = resolveDateRange(sp.from, sp.to);
 
@@ -55,6 +56,13 @@ async function CustomerDetailContent({
     notFound();
   }
 
+  const recentPayments = await getPartyRecentPayments("CUSTOMER", id, {
+    name: customer.name,
+    phone: customer.phone,
+    address: customer.address,
+    balance: customer.balance,
+  });
+
   return (
     <PartyStatement
       partyType="CUSTOMER"
@@ -62,6 +70,8 @@ async function CustomerDetailContent({
       shop={shop}
       fromYmd={fromYmd}
       toYmd={toYmd}
+      recentPayments={recentPayments}
+      canCancelPayments={user.role === "OWNER" || user.role === "MANAGER"}
     />
   );
 }

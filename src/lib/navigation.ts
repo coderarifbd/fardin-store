@@ -11,6 +11,7 @@ export type NavIconKey =
   | "suppliers"
   | "expenses"
   | "accounts"
+  | "dues"
   | "employees"
   | "reports"
   | "settings"
@@ -88,6 +89,12 @@ export const NAV_ITEMS: readonly NavItem[] = [
     href: "/accounts",
     label: "অ্যাকাউন্ট",
     icon: "accounts",
+    roles: ["OWNER", "MANAGER"],
+  },
+  {
+    href: "/dues",
+    label: "বাকি হিসাব",
+    icon: "dues",
     roles: ["OWNER", "MANAGER"],
   },
   {

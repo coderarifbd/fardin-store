@@ -52,13 +52,15 @@ describe("role navigation visibility", () => {
     ]);
 
     const managerHrefs = getNavItemsForRole("MANAGER").map((i) => i.href);
+    expect(managerHrefs).toContain("/dues");
     expect(managerHrefs).not.toContain("/settings");
     expect(managerHrefs).not.toContain("/users");
-    expect(managerHrefs).toHaveLength(12);
+    expect(managerHrefs).toHaveLength(13);
 
     const ownerHrefs = getNavItemsForRole("OWNER").map((i) => i.href);
+    expect(ownerHrefs).toContain("/dues");
     expect(ownerHrefs).toContain("/settings");
     expect(ownerHrefs).toContain("/users");
-    expect(ownerHrefs).toHaveLength(14);
+    expect(ownerHrefs).toHaveLength(15);
   });
 });

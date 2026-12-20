@@ -5,6 +5,7 @@ import { PartyStatement } from "@/components/print/party-statement";
 import { requirePageRole } from "@/lib/auth-helpers";
 import { dayRange, DHAKA_TZ, dhakaNow, monthRange } from "@/lib/dates";
 import { getSupplierDetail } from "@/lib/services/party";
+import { getPartyRecentPayments } from "@/lib/services/payments";
 import { getShopInfo } from "@/lib/services/setting";
 
 interface SupplierDetailPageProps {
@@ -55,6 +56,13 @@ async function SupplierDetailContent({
     notFound();
   }
 
+  const recentPayments = await getPartyRecentPayments("SUPPLIER", id, {
+    name: supplier.name,
+    phone: supplier.phone,
+    address: supplier.address,
+    balance: supplier.balance,
+  });
+
   return (
     <PartyStatement
       partyType="SUPPLIER"
@@ -62,6 +70,8 @@ async function SupplierDetailContent({
       shop={shop}
       fromYmd={fromYmd}
       toYmd={toYmd}
+      recentPayments={recentPayments}
+      canCancelPayments
     />
   );
 }
