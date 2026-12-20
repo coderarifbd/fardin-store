@@ -1,15 +1,36 @@
 import { Suspense } from "react";
-import { ComingSoonCard } from "@/components/layout/coming-soon-card";
+import { PosTerminal } from "@/components/forms/pos-terminal";
 import { requirePageRole } from "@/lib/auth-helpers";
+import { getPosOptions } from "@/lib/services/sale";
+import { getShopInfo } from "@/lib/services/setting";
 
 async function PosContent() {
-  await requirePageRole("OWNER", "MANAGER", "CASHIER");
-  return <ComingSoonCard title="বিক্রয় POS" subtitle="Point of Sale" />;
+  const user = await requirePageRole("OWNER", "MANAGER", "CASHIER");
+  const [options, shop] = await Promise.all([getPosOptions(), getShopInfo()]);
+
+  return (
+    <PosTerminal
+      userRole={user.role}
+      products={options.products}
+      topProductIds={options.topProductIds}
+      initialCustomers={options.customers}
+      accounts={options.accounts}
+      allowNegativeStock={options.allowNegativeStock}
+      shop={shop}
+    />
+  );
 }
 
 export default function PosPage() {
   return (
-    <Suspense fallback={<div className="h-32 max-w-lg animate-pulse rounded-xl border bg-card" />}>
+    <Suspense
+      fallback={
+        <div className="grid gap-4 lg:grid-cols-12">
+          <div className="h-96 animate-pulse rounded-xl border bg-card lg:col-span-7" />
+          <div className="h-96 animate-pulse rounded-xl border bg-card lg:col-span-5" />
+        </div>
+      }
+    >
       <PosContent />
     </Suspense>
   );

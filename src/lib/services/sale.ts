@@ -1,0 +1,1202 @@
+import Decimal from "decimal.js";
+import { formatInTimeZone } from "date-fns-tz";
+import type {
+  AccountType,
+  DocStatus,
+  Prisma,
+  Role,
+} from "@/generated/prisma/client";
+import { db } from "@/lib/db";
+import { DHAKA_TZ, dhakaNow, type DateRange } from "@/lib/dates";
+import {
+  add,
+  mul,
+  round2,
+  sub,
+  toDec,
+  type DecimalInput,
+} from "@/lib/money";
+import { writeAuditLog } from "@/lib/services/audit";
+import { computeNewWeightedAvg } from "@/lib/services/purchase";
+import {
+  formatStock,
+  toBase,
+  validateQty,
+  type QtyUnitLike,
+} from "@/lib/units-core";
+import type {
+  CreateSaleInput,
+  SalePaymentInput,
+} from "@/lib/validations/sale";
+
+export const SALES_PAGE_SIZE = 25;
+
+export interface RawSaleLineForCalc {
+  productId: string;
+  unitId: string;
+  qty: DecimalInput;
+  factor: DecimalInput;
+  unitPrice: DecimalInput;
+  lineDiscount: DecimalInput;
+  avgCost: DecimalInput;
+  unit: QtyUnitLike;
+  setSalePrice: Decimal | null;
+}
+
+export interface ComputedSaleLine {
+  productId: string;
+  unitId: string;
+  qty: Decimal;
+  factor: Decimal;
+  qtyBase: Decimal;
+  unitPrice: Decimal;
+  discount: Decimal;
+  lineTotal: Decimal;
+  costPerBase: Decimal;
+  costTotal: Decimal;
+}
+
+export interface ComputedSaleSummary {
+  lines: ComputedSaleLine[];
+  subtotal: Decimal;
+  discount: Decimal;
+  total: Decimal;
+  costTotal: Decimal;
+  grossProfit: Decimal;
+}
+
+export function computeSetUnitSalePrice(
+  unitSalePrice: DecimalInput | null | undefined,
+  baseSalePrice: DecimalInput | null | undefined,
+  factor: DecimalInput,
+): Decimal | null {
+  if (unitSalePrice !== null && unitSalePrice !== undefined && String(unitSalePrice).trim() !== "") {
+    return round2(unitSalePrice);
+  }
+  if (baseSalePrice !== null && baseSalePrice !== undefined && String(baseSalePrice).trim() !== "") {
+    return round2(mul(baseSalePrice, factor));
+  }
+  return null;
+}
+
+export function computeSaleLines(params: {
+  items: readonly RawSaleLineForCalc[];
+  invoiceDiscount: DecimalInput;
+  actorRole: Role;
+}): ComputedSaleSummary {
+  if (params.items.length === 0) {
+    throw new Error("কার্টে কমপক্ষে একটি প্রোডাক্ট যোগ করুন");
+  }
+
+  const lines: ComputedSaleLine[] = params.items.map((item) => {
+    const qty = validateQty(item.qty, item.unit);
+    const factor = toDec(item.factor).toDecimalPlaces(6, Decimal.ROUND_HALF_UP);
+    if (!factor.isFinite() || factor.lte(0)) {
+      throw new Error("ইউনিট ফ্যাক্টর শূন্যের বেশি হতে হবে");
+    }
+
+    const unitPrice = round2(item.unitPrice);
+    if (unitPrice.lt(0)) {
+      throw new Error("বিক্রয় মূল্য নেগেটিভ হতে পারবে না");
+    }
+
+    if (
+      params.actorRole === "CASHIER" &&
+      item.setSalePrice !== null &&
+      unitPrice.lt(item.setSalePrice)
+    ) {
+      throw new Error("ক্যাশিয়ার নির্ধারিত বিক্রয় মূল্যের নিচে দাম কমাতে পারবেন না");
+    }
+
+    const lineGross = round2(mul(qty, unitPrice));
+    const discount = round2(item.lineDiscount || 0);
+    if (discount.lt(0) || discount.gt(lineGross)) {
+      throw new Error("লাইনের ছাড় সঠিক নয়");
+    }
+
+    const lineTotal = round2(sub(lineGross, discount));
+    const qtyBase = toBase(qty, factor).toDecimalPlaces(
+      3,
+      Decimal.ROUND_HALF_UP,
+    );
+    const costPerBase = round2(item.avgCost);
+    const costTotal = round2(mul(qtyBase, costPerBase));
+
+    return {
+      productId: item.productId,
+      unitId: item.unitId,
+      qty,
+      factor,
+      qtyBase,
+      unitPrice,
+      discount,
+      lineTotal,
+      costPerBase,
+      costTotal,
+    };
+  });
+
+  const subtotal = round2(
+    lines.reduce((acc, l) => add(acc, l.lineTotal), new Decimal(0)),
+  );
+  const discount = round2(params.invoiceDiscount || 0);
+  if (discount.lt(0) || discount.gt(subtotal)) {
+    throw new Error("মোট ছাড় সাবটোটালের চেয়ে বেশি হতে পারবে না");
+  }
+
+  const total = round2(sub(subtotal, discount));
+  const costTotal = round2(
+    lines.reduce((acc, l) => add(acc, l.costTotal), new Decimal(0)),
+  );
+  const grossProfit = round2(sub(total, costTotal));
+
+  return {
+    lines,
+    subtotal,
+    discount,
+    total,
+    costTotal,
+    grossProfit,
+  };
+}
+
+export interface AllocatedPayment {
+  accountId: string;
+  accountName: string;
+  recordedAmount: Decimal;
+}
+
+export function allocatePaymentTransactions(params: {
+  payments: readonly SalePaymentInput[];
+  accountsMap: Map<string, { id: string; name: string; type: AccountType; isActive: boolean }>;
+  total: Decimal;
+}): {
+  recorded: AllocatedPayment[];
+  tendered: Decimal;
+  paid: Decimal;
+  due: Decimal;
+  change: Decimal;
+} {
+  // Merge duplicate account rows
+  const merged = new Map<string, Decimal>();
+  for (const row of params.payments) {
+    const amt = round2(row.amount);
+    if (amt.lte(0)) continue;
+    const acc = params.accountsMap.get(row.accountId);
+    if (!acc || !acc.isActive) {
+      throw new Error("নির্বাচিত পেমেন্ট অ্যাকাউন্ট পাওয়া যায়নি বা নিষ্ক্রিয়");
+    }
+    const prev = merged.get(row.accountId) ?? new Decimal(0);
+    merged.set(row.accountId, round2(add(prev, amt)));
+  }
+
+  const entries = Array.from(merged.entries()).map(([accountId, amount]) => {
+    const acc = params.accountsMap.get(accountId)!;
+    return { accountId, accountName: acc.name, type: acc.type, amount };
+  });
+
+  const tendered = round2(
+    entries.reduce((acc, e) => add(acc, e.amount), new Decimal(0)),
+  );
+
+  if (tendered.lte(params.total)) {
+    const paid = tendered;
+    const due = round2(sub(params.total, paid));
+    return {
+      recorded: entries.map((e) => ({
+        accountId: e.accountId,
+        accountName: e.accountName,
+        recordedAmount: e.amount,
+      })),
+      tendered,
+      paid,
+      due,
+      change: new Decimal(0),
+    };
+  }
+
+  // tendered > total => return change from CASH account(s) so recorded income === total
+  const change = round2(sub(tendered, params.total));
+  let remainingChange = change;
+
+  const cashTotal = entries
+    .filter((e) => e.type === "CASH")
+    .reduce((acc, e) => add(acc, e.amount), new Decimal(0));
+
+  if (cashTotal.lt(change)) {
+    throw new Error(
+      "নগদ ছাড়া অন্যান্য পেমেন্ট মোট মূল্যের চেয়ে বেশি হতে পারবে না",
+    );
+  }
+
+  const recorded: AllocatedPayment[] = [];
+  for (const e of entries) {
+    let net = e.amount;
+    if (e.type === "CASH" && remainingChange.gt(0)) {
+      const deduct = Decimal.min(net, remainingChange);
+      net = round2(sub(net, deduct));
+      remainingChange = round2(sub(remainingChange, deduct));
+    }
+    if (net.gt(0)) {
+      recorded.push({
+        accountId: e.accountId,
+        accountName: e.accountName,
+        recordedAmount: net,
+      });
+    }
+  }
+
+  return {
+    recorded,
+    tendered,
+    paid: params.total,
+    due: new Decimal(0),
+    change,
+  };
+}
+
+async function generateSaleInvoiceNo(
+  tx: Prisma.TransactionClient,
+  date: Date,
+): Promise<string> {
+  const setting = await tx.setting.findFirst({
+    select: { invoicePrefix: true },
+  });
+  const prefixBase = setting?.invoicePrefix?.trim() || "INV";
+  const yyyymmdd = formatInTimeZone(date, DHAKA_TZ, "yyyyMMdd");
+  const fullPrefix = `${prefixBase}-${yyyymmdd}-`;
+
+  if (typeof tx.$executeRaw === "function") {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${fullPrefix}))`;
+  }
+
+  const latest = await tx.sale.findFirst({
+    where: { invoiceNo: { startsWith: fullPrefix } },
+    orderBy: { invoiceNo: "desc" },
+    select: { invoiceNo: true },
+  });
+
+  let nextSeq = 1;
+  if (latest) {
+    const suffix = latest.invoiceNo.slice(fullPrefix.length);
+    const parsed = Number.parseInt(suffix, 10);
+    if (Number.isFinite(parsed) && parsed >= 1) {
+      nextSeq = parsed + 1;
+    }
+  }
+
+  return `${fullPrefix}${String(nextSeq).padStart(4, "0")}`;
+}
+
+export interface CreatedSaleMemoData {
+  id: string;
+  invoiceNo: string;
+  date: string;
+  customerName: string;
+  customerPhone: string | null;
+  customerAddress: string | null;
+  cashierName: string;
+  subtotal: string;
+  discount: string;
+  total: string;
+  paid: string;
+  due: string;
+  tendered: string;
+  change: string;
+  payments: Array<{ accountName: string; amount: string }>;
+  items: Array<{
+    productName: string;
+    productNameBn: string | null;
+    unitNameBn: string;
+    qty: string;
+    unitPrice: string;
+    discount: string;
+    lineTotal: string;
+  }>;
+}
+
+export async function createSale(
+  input: CreateSaleInput,
+  actor: { id: string; name: string; role: Role },
+  prismaClient: typeof db = db,
+): Promise<CreatedSaleMemoData> {
+  const saleDate = dhakaNow();
+
+  return prismaClient.$transaction(async (tx) => {
+    const [setting, customer] = await Promise.all([
+      tx.setting.findFirst({
+        select: { allowNegativeStock: true, invoicePrefix: true },
+      }),
+      tx.customer.findUnique({
+        where: { id: input.customerId },
+        select: {
+          id: true,
+          name: true,
+          phone: true,
+          address: true,
+          balance: true,
+          isWalkIn: true,
+          isActive: true,
+        },
+      }),
+    ]);
+
+    if (!customer || !customer.isActive) {
+      throw new Error("কাস্টমার পাওয়া যায়নি বা নিষ্ক্রিয়");
+    }
+
+    const allowNegativeStock = Boolean(setting?.allowNegativeStock);
+
+    // Load products with their units
+    const productIds = Array.from(new Set(input.items.map((i) => i.productId)));
+    const products = await tx.product.findMany({
+      where: { id: { in: productIds } },
+      include: {
+        baseUnit: true,
+        productUnits: { include: { unit: true } },
+      },
+    });
+    const productMap = new Map(products.map((p) => [p.id, p]));
+
+    const calcLines: RawSaleLineForCalc[] = input.items.map((item) => {
+      const product = productMap.get(item.productId);
+      if (!product || !product.isActive) {
+        throw new Error("নির্বাচিত প্রোডাক্ট পাওয়া যায়নি বা নিষ্ক্রিয়");
+      }
+      const pu = product.productUnits.find((u) => u.unitId === item.unitId);
+      if (!pu) {
+        throw new Error(
+          `"${product.nameBn || product.name}" প্রোডাক্টের জন্য এই ইউনিট নির্ধারিত নেই`,
+        );
+      }
+      const basePu = product.productUnits.find(
+        (u) => u.unitId === product.baseUnitId,
+      );
+      const setSalePrice = computeSetUnitSalePrice(
+        pu.salePrice,
+        basePu?.salePrice,
+        pu.factor,
+      );
+
+      return {
+        productId: product.id,
+        unitId: pu.unitId,
+        qty: item.qty,
+        factor: pu.factor,
+        unitPrice: item.unitPrice,
+        lineDiscount: item.discount || "0",
+        avgCost: product.avgCost,
+        unit: pu.unit,
+        setSalePrice,
+      };
+    });
+
+    const computed = computeSaleLines({
+      items: calcLines,
+      invoiceDiscount: input.discount || "0",
+      actorRole: actor.role,
+    });
+
+    // Load accounts for payments
+    const accountIds = Array.from(
+      new Set(input.payments.map((p) => p.accountId)),
+    );
+    const accounts =
+      accountIds.length > 0
+        ? await tx.account.findMany({
+            where: { id: { in: accountIds } },
+            select: {
+              id: true,
+              name: true,
+              type: true,
+              balance: true,
+              isActive: true,
+            },
+          })
+        : [];
+    const accountsMap = new Map(accounts.map((a) => [a.id, a]));
+
+    const paymentAlloc = allocatePaymentTransactions({
+      payments: input.payments,
+      accountsMap,
+      total: computed.total,
+    });
+
+    if (paymentAlloc.due.gt(0) && customer.isWalkIn) {
+      throw new Error(
+        "সাধারণ ক্রেতার (Walk-in) কাছে বাকি বিক্রি করা যাবে না। অনুগ্রহ করে নির্দিষ্ট কাস্টমার নির্বাচন করুন।",
+      );
+    }
+
+    // Stock validation & running stock per product
+    const runningStock = new Map<string, Decimal>(
+      products.map((p) => [p.id, toDec(p.stockQty)]),
+    );
+
+    const stockUpdates: Array<{
+      productId: string;
+      qtyBase: Decimal;
+      costPerBase: Decimal;
+      balanceAfter: Decimal;
+    }> = [];
+
+    for (const line of computed.lines) {
+      const product = productMap.get(line.productId)!;
+      const curStock = runningStock.get(line.productId)!;
+      const nextStock = sub(curStock, line.qtyBase).toDecimalPlaces(
+        3,
+        Decimal.ROUND_HALF_UP,
+      );
+
+      if (!allowNegativeStock && nextStock.lt(0)) {
+        const availableDisplay = formatStock(
+          curStock,
+          product.productUnits,
+          product.baseUnit,
+        );
+        throw new Error(
+          `"${product.nameBn || product.name}" এর পর্যাপ্ত স্টক নেই (মজুদ আছে: ${availableDisplay})`,
+        );
+      }
+
+      runningStock.set(line.productId, nextStock);
+      stockUpdates.push({
+        productId: line.productId,
+        qtyBase: line.qtyBase,
+        costPerBase: line.costPerBase,
+        balanceAfter: nextStock,
+      });
+    }
+
+    const invoiceNo = await generateSaleInvoiceNo(tx, saleDate);
+
+    // Save Sale
+    const sale = await tx.sale.create({
+      data: {
+        invoiceNo,
+        customerId: customer.id,
+        date: saleDate,
+        subtotal: computed.subtotal.toFixed(2),
+        discount: computed.discount.toFixed(2),
+        total: computed.total.toFixed(2),
+        paid: paymentAlloc.paid.toFixed(2),
+        due: paymentAlloc.due.toFixed(2),
+        costTotal: computed.costTotal.toFixed(2),
+        grossProfit: computed.grossProfit.toFixed(2),
+        status: "POSTED",
+        note: input.note?.trim() || null,
+        createdById: actor.id,
+      },
+    });
+
+    // Save SaleItems
+    await tx.saleItem.createMany({
+      data: computed.lines.map((l) => ({
+        saleId: sale.id,
+        productId: l.productId,
+        unitId: l.unitId,
+        qty: l.qty.toFixed(3),
+        factor: l.factor.toFixed(6),
+        qtyBase: l.qtyBase.toFixed(3),
+        unitPrice: l.unitPrice.toFixed(2),
+        discount: l.discount.toFixed(2),
+        lineTotal: l.lineTotal.toFixed(2),
+        costPerBase: l.costPerBase.toFixed(2),
+        costTotal: l.costTotal.toFixed(2),
+      })),
+    });
+
+    // Update Product stockQty (avgCost unchanged) & write SALE StockMovements
+    for (const upd of stockUpdates) {
+      await tx.product.update({
+        where: { id: upd.productId },
+        data: { stockQty: upd.balanceAfter.toFixed(3) },
+      });
+
+      await tx.stockMovement.create({
+        data: {
+          productId: upd.productId,
+          date: saleDate,
+          type: "SALE",
+          qtyBase: upd.qtyBase.negated().toFixed(3),
+          costPerBase: upd.costPerBase.toFixed(2),
+          balanceAfter: upd.balanceAfter.toFixed(3),
+          refType: "SALE",
+          refId: sale.id,
+          note: `বিক্রয় ${invoiceNo}`,
+          createdById: actor.id,
+        },
+      });
+    }
+
+    // Record payment Transactions IN & update account balances
+    for (const pay of paymentAlloc.recorded) {
+      const acc = accountsMap.get(pay.accountId)!;
+      const nextAccBalance = round2(add(acc.balance, pay.recordedAmount));
+      acc.balance = nextAccBalance as unknown as typeof acc.balance;
+
+      await tx.account.update({
+        where: { id: pay.accountId },
+        data: { balance: nextAccBalance.toFixed(2) },
+      });
+
+      await tx.transaction.create({
+        data: {
+          accountId: pay.accountId,
+          date: saleDate,
+          direction: "IN",
+          amount: pay.recordedAmount.toFixed(2),
+          category: "SALE",
+          refType: "SALE",
+          refId: sale.id,
+          partyType: "CUSTOMER",
+          partyId: customer.id,
+          note: `বিক্রয় ${invoiceNo}`,
+          createdById: actor.id,
+        },
+      });
+    }
+
+    // Update customer balance += due
+    if (paymentAlloc.due.gt(0)) {
+      const nextCustomerBalance = round2(add(customer.balance, paymentAlloc.due));
+      await tx.customer.update({
+        where: { id: customer.id },
+        data: { balance: nextCustomerBalance.toFixed(2) },
+      });
+    }
+
+    // Audit log
+    await writeAuditLog(tx, {
+      userId: actor.id,
+      action: "SALE_POST",
+      entity: "Sale",
+      entityId: sale.id,
+      after: {
+        invoiceNo,
+        customerId: customer.id,
+        total: computed.total.toFixed(2),
+        paid: paymentAlloc.paid.toFixed(2),
+        due: paymentAlloc.due.toFixed(2),
+      },
+    });
+
+    return {
+      id: sale.id,
+      invoiceNo,
+      date: saleDate.toISOString(),
+      customerName: customer.name,
+      customerPhone: customer.phone,
+      customerAddress: customer.address,
+      cashierName: actor.name,
+      subtotal: computed.subtotal.toFixed(2),
+      discount: computed.discount.toFixed(2),
+      total: computed.total.toFixed(2),
+      paid: paymentAlloc.paid.toFixed(2),
+      due: paymentAlloc.due.toFixed(2),
+      tendered: paymentAlloc.tendered.toFixed(2),
+      change: paymentAlloc.change.toFixed(2),
+      payments: paymentAlloc.recorded.map((p) => ({
+        accountName: p.accountName,
+        amount: p.recordedAmount.toFixed(2),
+      })),
+      items: computed.lines.map((l) => {
+        const product = productMap.get(l.productId)!;
+        const pu = product.productUnits.find((u) => u.unitId === l.unitId)!;
+        return {
+          productName: product.name,
+          productNameBn: product.nameBn,
+          unitNameBn: pu.unit.nameBn,
+          qty: l.qty.toString(),
+          unitPrice: l.unitPrice.toFixed(2),
+          discount: l.discount.toFixed(2),
+          lineTotal: l.lineTotal.toFixed(2),
+        };
+      }),
+    };
+  });
+}
+
+export async function cancelSale(
+  id: string,
+  reason: string,
+  actorId: string,
+  prismaClient: typeof db = db,
+): Promise<void> {
+  const trimmedReason = reason.trim();
+  if (!trimmedReason) {
+    throw new Error("বাতিলের কারণ লিখুন");
+  }
+
+  await prismaClient.$transaction(async (tx) => {
+    const sale = await tx.sale.findUnique({
+      where: { id },
+      include: {
+        items: {
+          include: {
+            product: {
+              select: { id: true, stockQty: true, avgCost: true },
+            },
+          },
+        },
+      },
+    });
+
+    if (!sale) {
+      throw new Error("বিক্রয় পাওয়া যায়নি");
+    }
+    if (sale.status !== "POSTED") {
+      throw new Error("শুধুমাত্র পোস্টেড বিক্রয় বাতিল করা যাবে");
+    }
+
+    const runningByProduct = new Map<
+      string,
+      { stock: Decimal; avgCost: Decimal }
+    >();
+    for (const item of sale.items) {
+      if (!runningByProduct.has(item.productId)) {
+        runningByProduct.set(item.productId, {
+          stock: toDec(item.product.stockQty),
+          avgCost: toDec(item.product.avgCost),
+        });
+      }
+    }
+
+    // Reverse stock back IN at original costPerBase and recompute avgCost
+    for (const item of sale.items) {
+      const cur = runningByProduct.get(item.productId)!;
+      const qtyBase = toDec(item.qtyBase).toDecimalPlaces(
+        3,
+        Decimal.ROUND_HALF_UP,
+      );
+      const costPerBase = round2(item.costPerBase);
+
+      const { newStock, newAvg } = computeNewWeightedAvg(
+        cur.stock,
+        cur.avgCost,
+        qtyBase,
+        costPerBase,
+      );
+
+      runningByProduct.set(item.productId, { stock: newStock, avgCost: newAvg });
+
+      await tx.product.update({
+        where: { id: item.productId },
+        data: {
+          stockQty: newStock.toFixed(3),
+          avgCost: newAvg.toFixed(2),
+        },
+      });
+
+      await tx.stockMovement.create({
+        data: {
+          productId: item.productId,
+          date: new Date(),
+          type: "ADJUSTMENT",
+          qtyBase: qtyBase.toFixed(3),
+          costPerBase: costPerBase.toFixed(2),
+          balanceAfter: newStock.toFixed(3),
+          refType: "SALE_CANCEL",
+          refId: sale.id,
+          note: `বিক্রয় বাতিল (${sale.invoiceNo}): ${trimmedReason}`,
+          createdById: actorId,
+        },
+      });
+    }
+
+    // Refund payment transactions OUT & decrement account balances
+    const receivedTxns = await tx.transaction.findMany({
+      where: {
+        refType: "SALE",
+        refId: sale.id,
+        direction: "IN",
+      },
+    });
+
+    for (const txn of receivedTxns) {
+      const amount = round2(txn.amount);
+      const account = await tx.account.findUnique({
+        where: { id: txn.accountId },
+        select: { id: true, balance: true },
+      });
+      if (account) {
+        const nextBalance = round2(sub(account.balance, amount));
+        await tx.account.update({
+          where: { id: account.id },
+          data: { balance: nextBalance.toFixed(2) },
+        });
+      }
+
+      await tx.transaction.create({
+        data: {
+          accountId: txn.accountId,
+          date: new Date(),
+          direction: "OUT",
+          amount: amount.toFixed(2),
+          category: "REFUND",
+          refType: "SALE_CANCEL",
+          refId: sale.id,
+          partyType: "CUSTOMER",
+          partyId: sale.customerId,
+          note: `বিক্রয় বাতিল রিফান্ড (${sale.invoiceNo}): ${trimmedReason}`,
+          createdById: actorId,
+        },
+      });
+    }
+
+    // Reverse customer due balance
+    const due = round2(sale.due);
+    if (due.gt(0)) {
+      const customer = await tx.customer.findUnique({
+        where: { id: sale.customerId },
+        select: { id: true, balance: true },
+      });
+      if (customer) {
+        const nextCustomerBalance = round2(sub(customer.balance, due));
+        await tx.customer.update({
+          where: { id: customer.id },
+          data: { balance: nextCustomerBalance.toFixed(2) },
+        });
+      }
+    }
+
+    const cancelNote = sale.note
+      ? `${sale.note}\nবাতিলের কারণ: ${trimmedReason}`
+      : `বাতিলের কারণ: ${trimmedReason}`;
+
+    await tx.sale.update({
+      where: { id: sale.id },
+      data: {
+        status: "CANCELLED",
+        note: cancelNote,
+      },
+    });
+
+    await writeAuditLog(tx, {
+      userId: actorId,
+      action: "SALE_CANCEL",
+      entity: "Sale",
+      entityId: sale.id,
+      before: { status: "POSTED", invoiceNo: sale.invoiceNo },
+      after: { status: "CANCELLED", reason: trimmedReason },
+    });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Queries for POS, Sales List, and Sale Detail
+// ---------------------------------------------------------------------------
+
+export interface PosProductOption {
+  id: string;
+  sku: string;
+  barcode: string | null;
+  name: string;
+  nameBn: string | null;
+  baseUnitId: string;
+  baseUnitNameBn: string;
+  stockQty: string;
+  minStock: string;
+  stockDisplay: string;
+  isLowStock: boolean;
+  defaultSalePrice: string | null;
+  defaultSaleUnitNameBn: string;
+  units: Array<{
+    unitId: string;
+    name: string;
+    nameBn: string;
+    factor: string;
+    allowFraction: boolean;
+    salePrice: string | null;
+    computedSalePrice: string | null;
+    isDefaultSale: boolean;
+  }>;
+}
+
+export interface PosCustomerOption {
+  id: string;
+  name: string;
+  phone: string | null;
+  isWalkIn: boolean;
+  balance: string;
+}
+
+export interface PosAccountOption {
+  id: string;
+  name: string;
+  type: AccountType;
+}
+
+export async function getPosOptions(): Promise<{
+  products: PosProductOption[];
+  topProductIds: string[];
+  customers: PosCustomerOption[];
+  accounts: PosAccountOption[];
+  allowNegativeStock: boolean;
+}> {
+  const [products, topSoldGroups, customers, accounts, setting] =
+    await Promise.all([
+      db.product.findMany({
+        where: { isActive: true },
+        include: {
+          baseUnit: { select: { id: true, nameBn: true, dimension: true } },
+          productUnits: {
+            include: {
+              unit: {
+                select: {
+                  id: true,
+                  name: true,
+                  nameBn: true,
+                  dimension: true,
+                  allowFraction: true,
+                },
+              },
+            },
+            orderBy: { factor: "asc" },
+          },
+        },
+        orderBy: { name: "asc" },
+      }),
+      db.saleItem.groupBy({
+        by: ["productId"],
+        where: { sale: { status: "POSTED" } },
+        _count: { id: true },
+        orderBy: { _count: { id: "desc" } },
+        take: 12,
+      }),
+      db.customer.findMany({
+        where: { isActive: true },
+        select: {
+          id: true,
+          name: true,
+          phone: true,
+          isWalkIn: true,
+          balance: true,
+        },
+        orderBy: [{ isWalkIn: "desc" }, { name: "asc" }],
+      }),
+      db.account.findMany({
+        where: { isActive: true },
+        select: { id: true, name: true, type: true },
+        orderBy: { name: "asc" },
+      }),
+      db.setting.findFirst({ select: { allowNegativeStock: true } }),
+    ]);
+
+  const mappedProducts: PosProductOption[] = products.map((p) => {
+    const stockDec = toDec(p.stockQty);
+    const minDec = toDec(p.minStock);
+    const basePu = p.productUnits.find((u) => u.unitId === p.baseUnitId);
+    const defaultSalePu =
+      p.productUnits.find((u) => u.isDefaultSale) ?? basePu ?? p.productUnits[0];
+
+    const units = p.productUnits.map((pu) => {
+      const setPrice = computeSetUnitSalePrice(
+        pu.salePrice,
+        basePu?.salePrice,
+        pu.factor,
+      );
+      return {
+        unitId: pu.unitId,
+        name: pu.unit.name,
+        nameBn: pu.unit.nameBn,
+        factor: toDec(pu.factor).toString(),
+        allowFraction: pu.unit.allowFraction,
+        salePrice: pu.salePrice ? pu.salePrice.toFixed(2) : null,
+        computedSalePrice: setPrice ? setPrice.toFixed(2) : null,
+        isDefaultSale: pu.isDefaultSale,
+      };
+    });
+
+    const defaultUnitObj = units.find(
+      (u) => u.unitId === defaultSalePu?.unitId,
+    );
+
+    return {
+      id: p.id,
+      sku: p.sku,
+      barcode: p.barcode,
+      name: p.name,
+      nameBn: p.nameBn,
+      baseUnitId: p.baseUnitId,
+      baseUnitNameBn: p.baseUnit.nameBn,
+      stockQty: stockDec.toString(),
+      minStock: minDec.toString(),
+      stockDisplay: formatStock(p.stockQty, p.productUnits, p.baseUnit),
+      isLowStock: stockDec.lte(minDec),
+      defaultSalePrice: defaultUnitObj?.computedSalePrice ?? null,
+      defaultSaleUnitNameBn: defaultUnitObj?.nameBn ?? p.baseUnit.nameBn,
+      units,
+    };
+  });
+
+  const activeSet = new Set(mappedProducts.map((p) => p.id));
+  const rankedIds = topSoldGroups
+    .map((g) => g.productId)
+    .filter((id) => activeSet.has(id));
+
+  // Pad up to 12 products with remaining active products
+  for (const p of mappedProducts) {
+    if (rankedIds.length >= 12) break;
+    if (!rankedIds.includes(p.id)) {
+      rankedIds.push(p.id);
+    }
+  }
+
+  return {
+    products: mappedProducts,
+    topProductIds: rankedIds,
+    customers: customers.map((c) => ({
+      id: c.id,
+      name: c.name,
+      phone: c.phone,
+      isWalkIn: c.isWalkIn,
+      balance: c.balance.toFixed(2),
+    })),
+    accounts,
+    allowNegativeStock: Boolean(setting?.allowNegativeStock),
+  };
+}
+
+export interface SaleListItem {
+  id: string;
+  invoiceNo: string;
+  date: string;
+  customerId: string;
+  customerName: string;
+  cashierName: string;
+  total: string;
+  paid: string;
+  due: string;
+  grossProfit: string | null;
+  status: DocStatus;
+}
+
+export interface ListSalesResult {
+  items: SaleListItem[];
+  totalCount: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  sumTotal: string;
+  sumPaid: string;
+  sumDue: string;
+  sumProfit: string | null;
+}
+
+export async function listSales(
+  params: {
+    range: DateRange;
+    customerId?: string;
+    cashierId?: string;
+    status?: "ALL" | DocStatus;
+    search?: string;
+    page?: number;
+    pageSize?: number;
+  },
+  actor: { id: string; role: Role },
+): Promise<ListSalesResult> {
+  const pageSize = params.pageSize ?? SALES_PAGE_SIZE;
+  const page = Math.max(1, params.page ?? 1);
+  const isCashier = actor.role === "CASHIER";
+
+  const andConditions: Prisma.SaleWhereInput[] = [
+    { date: { gte: params.range.start, lte: params.range.end } },
+  ];
+
+  // CASHIER sees ONLY their own sales
+  if (isCashier) {
+    andConditions.push({ createdById: actor.id });
+  } else if (params.cashierId) {
+    andConditions.push({ createdById: params.cashierId });
+  }
+
+  if (params.customerId) {
+    andConditions.push({ customerId: params.customerId });
+  }
+
+  if (params.status && params.status !== "ALL") {
+    andConditions.push({ status: params.status });
+  }
+
+  const search = params.search?.trim();
+  if (search) {
+    andConditions.push({
+      invoiceNo: { contains: search, mode: "insensitive" },
+    });
+  }
+
+  const where: Prisma.SaleWhereInput = { AND: andConditions };
+  const sumWhere: Prisma.SaleWhereInput =
+    !params.status || params.status === "ALL"
+      ? { AND: [...andConditions, { status: { not: "CANCELLED" } }] }
+      : where;
+
+  const [totalCount, sumAgg, rows] = await Promise.all([
+    db.sale.count({ where }),
+    db.sale.aggregate({
+      where: sumWhere,
+      _sum: { total: true, paid: true, due: true, grossProfit: true },
+    }),
+    db.sale.findMany({
+      where,
+      include: {
+        customer: { select: { name: true } },
+        createdBy: { select: { name: true } },
+      },
+      orderBy: [{ date: "desc" }, { createdAt: "desc" }],
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+    }),
+  ]);
+
+  return {
+    items: rows.map((s) => ({
+      id: s.id,
+      invoiceNo: s.invoiceNo,
+      date: s.date.toISOString(),
+      customerId: s.customerId,
+      customerName: s.customer.name,
+      cashierName: s.createdBy.name,
+      total: s.total.toFixed(2),
+      paid: s.paid.toFixed(2),
+      due: s.due.toFixed(2),
+      grossProfit: isCashier ? null : s.grossProfit.toFixed(2),
+      status: s.status,
+    })),
+    totalCount,
+    page,
+    pageSize,
+    totalPages: Math.max(1, Math.ceil(totalCount / pageSize)),
+    sumTotal: round2(sumAgg._sum.total ?? 0).toFixed(2),
+    sumPaid: round2(sumAgg._sum.paid ?? 0).toFixed(2),
+    sumDue: round2(sumAgg._sum.due ?? 0).toFixed(2),
+    sumProfit: isCashier
+      ? null
+      : round2(sumAgg._sum.grossProfit ?? 0).toFixed(2),
+  };
+}
+
+export interface SaleDetailData {
+  id: string;
+  invoiceNo: string;
+  date: string;
+  customerId: string;
+  customerName: string;
+  customerPhone: string | null;
+  customerAddress: string | null;
+  cashierId: string;
+  cashierName: string;
+  subtotal: string;
+  discount: string;
+  total: string;
+  paid: string;
+  due: string;
+  costTotal: string | null;
+  grossProfit: string | null;
+  status: DocStatus;
+  note: string | null;
+  payments: Array<{ accountName: string; amount: string }>;
+  items: Array<{
+    id: string;
+    productId: string;
+    productName: string;
+    productNameBn: string | null;
+    productSku: string;
+    baseUnitNameBn: string;
+    unitNameBn: string;
+    qty: string;
+    qtyBase: string;
+    unitPrice: string;
+    discount: string;
+    lineTotal: string;
+    costPerBase: string | null;
+    costTotal: string | null;
+  }>;
+}
+
+export async function getSaleDetail(
+  id: string,
+  actor: { id: string; role: Role },
+): Promise<SaleDetailData | "FORBIDDEN" | null> {
+  const sale = await db.sale.findUnique({
+    where: { id },
+    include: {
+      customer: true,
+      createdBy: { select: { id: true, name: true } },
+      items: {
+        include: {
+          product: {
+            select: {
+              id: true,
+              name: true,
+              nameBn: true,
+              sku: true,
+              baseUnit: { select: { nameBn: true } },
+            },
+          },
+          unit: { select: { nameBn: true } },
+        },
+        orderBy: { createdAt: "asc" },
+      },
+    },
+  });
+
+  if (!sale) return null;
+
+  const isCashier = actor.role === "CASHIER";
+  if (isCashier && sale.createdById !== actor.id) {
+    return "FORBIDDEN";
+  }
+
+  const paymentTxns = await db.transaction.findMany({
+    where: {
+      refType: "SALE",
+      refId: sale.id,
+      direction: "IN",
+    },
+    include: { account: { select: { name: true } } },
+    orderBy: { createdAt: "asc" },
+  });
+
+  return {
+    id: sale.id,
+    invoiceNo: sale.invoiceNo,
+    date: sale.date.toISOString(),
+    customerId: sale.customerId,
+    customerName: sale.customer.name,
+    customerPhone: sale.customer.phone,
+    customerAddress: sale.customer.address,
+    cashierId: sale.createdBy.id,
+    cashierName: sale.createdBy.name,
+    subtotal: sale.subtotal.toFixed(2),
+    discount: sale.discount.toFixed(2),
+    total: sale.total.toFixed(2),
+    paid: sale.paid.toFixed(2),
+    due: sale.due.toFixed(2),
+    costTotal: isCashier ? null : sale.costTotal.toFixed(2),
+    grossProfit: isCashier ? null : sale.grossProfit.toFixed(2),
+    status: sale.status,
+    note: sale.note,
+    payments: paymentTxns.map((t) => ({
+      accountName: t.account.name,
+      amount: t.amount.toFixed(2),
+    })),
+    items: sale.items.map((item) => ({
+      id: item.id,
+      productId: item.productId,
+      productName: item.product.name,
+      productNameBn: item.product.nameBn,
+      productSku: item.product.sku,
+      baseUnitNameBn: item.product.baseUnit.nameBn,
+      unitNameBn: item.unit.nameBn,
+      qty: toDec(item.qty).toString(),
+      qtyBase: toDec(item.qtyBase).toString(),
+      unitPrice: item.unitPrice.toFixed(2),
+      discount: item.discount.toFixed(2),
+      lineTotal: item.lineTotal.toFixed(2),
+      costPerBase: isCashier ? null : item.costPerBase.toFixed(2),
+      costTotal: isCashier ? null : item.costTotal.toFixed(2),
+    })),
+  };
+}
