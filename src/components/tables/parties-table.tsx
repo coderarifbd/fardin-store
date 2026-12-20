@@ -8,7 +8,17 @@ import {
   useTable,
   type ColumnDef,
 } from "@tanstack/react-table";
-import { Banknote, Eye, Loader2, Pencil, Plus, Power, Search } from "lucide-react";
+import {
+  Banknote,
+  ChevronDown,
+  Download,
+  Eye,
+  Loader2,
+  Pencil,
+  Plus,
+  Power,
+  Search,
+} from "lucide-react";
 import { toast } from "sonner";
 import {
   toggleCustomerActiveAction,
@@ -19,6 +29,12 @@ import { PartyPaymentDialog } from "@/components/forms/party-payment-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { LinkButton } from "@/components/ui/link-button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -171,7 +187,7 @@ export function PartiesTable({
         id: "phone",
         header: "ফোন নম্বর",
         cell: ({ row }) => (
-          <span className="font-mono text-xs sm:text-sm">
+          <span className="tabular-nums text-xs sm:text-sm">
             {row.original.phone ?? "—"}
           </span>
         ),
@@ -304,18 +320,67 @@ export function PartiesTable({
           <p className="text-sm text-muted-foreground">{subtitle}</p>
         </div>
 
-        {canAdd && (
-          <Button
-            onClick={() => {
-              setEditing(null);
-              setDialogOpen(true);
-            }}
-            className="w-full sm:w-auto"
-          >
-            <Plus className="mr-1.5 size-4" />
-            নতুন {title}
-          </Button>
-        )}
+        <div className="flex flex-wrap gap-2">
+          {canEdit && (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={<Button type="button" variant="outline" />}
+              >
+                <Download className="mr-1.5 size-4" />
+                এক্সপোর্ট
+                <ChevronDown className="ml-1 size-3.5" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem
+                  nativeButton={false}
+                  render={
+                    <a
+                      href={`${isSupplier ? "/api/export/suppliers" : "/api/export/customers"}?scope=all`}
+                      download
+                    />
+                  }
+                >
+                  সব {title} (.xlsx)
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  nativeButton={false}
+                  render={
+                    <a
+                      href={(() => {
+                        const endpoint = isSupplier
+                          ? "/api/export/suppliers"
+                          : "/api/export/customers";
+                        const qs = new URLSearchParams({ scope: "filtered" });
+                        if (initialFilters.search.trim()) {
+                          qs.set("q", initialFilters.search.trim());
+                        }
+                        if (initialFilters.dueOnly) qs.set("due", "1");
+                        if (initialFilters.showInactive) qs.set("inactive", "1");
+                        return `${endpoint}?${qs.toString()}`;
+                      })()}
+                      download
+                    />
+                  }
+                >
+                  বর্তমান ফিল্টার (.xlsx)
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+
+          {canAdd && (
+            <Button
+              onClick={() => {
+                setEditing(null);
+                setDialogOpen(true);
+              }}
+              className="w-full sm:w-auto"
+            >
+              <Plus className="mr-1.5 size-4" />
+              নতুন {title}
+            </Button>
+          )}
+        </div>
       </div>
 
       <Card>

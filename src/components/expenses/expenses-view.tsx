@@ -245,8 +245,8 @@ export function ExpensesView({
           <span
             className={
               row.original.status === "CANCELLED"
-                ? "block text-right font-mono text-sm line-through text-muted-foreground"
-                : "block text-right font-mono text-sm font-semibold"
+                ? "block text-right tabular-nums text-sm line-through text-muted-foreground"
+                : "block text-right tabular-nums text-sm font-semibold"
             }
           >
             {formatBDT(row.original.amount)}
@@ -406,7 +406,7 @@ export function ExpensesView({
                     {rec.categoryName} • প্রতি মাসের{" "}
                     {toBanglaDigits(String(rec.dayOfMonth))} তারিখ
                   </p>
-                  <p className="mt-0.5 font-mono text-sm font-bold text-destructive">
+                  <p className="mt-0.5 tabular-nums text-sm font-bold text-destructive">
                     {formatBDT(rec.amount)}
                   </p>
                 </div>
@@ -428,7 +428,7 @@ export function ExpensesView({
         <Card>
           <CardHeader className="pb-2">
             <CardDescription>আজকের খরচ</CardDescription>
-            <CardTitle className="font-mono text-2xl">
+            <CardTitle className="tabular-nums text-2xl">
               {formatBDT(todayTotal)}
             </CardTitle>
           </CardHeader>
@@ -436,7 +436,7 @@ export function ExpensesView({
         <Card>
           <CardHeader className="pb-2">
             <CardDescription>এই মাসের খরচ</CardDescription>
-            <CardTitle className="font-mono text-2xl">
+            <CardTitle className="tabular-nums text-2xl">
               {formatBDT(monthTotal)}
             </CardTitle>
           </CardHeader>
@@ -444,7 +444,7 @@ export function ExpensesView({
         <Card>
           <CardHeader className="pb-2">
             <CardDescription>নির্বাচিত সময়ে খাত অনুযায়ী খরচ</CardDescription>
-            <CardTitle className="font-mono text-lg">
+            <CardTitle className="tabular-nums text-lg">
               মোট: {formatBDT(rangeTotal)}
             </CardTitle>
           </CardHeader>
@@ -461,7 +461,7 @@ export function ExpensesView({
                     <span className="truncate text-muted-foreground">
                       {b.categoryName}
                     </span>
-                    <span className="font-mono font-medium">
+                    <span className="tabular-nums font-medium">
                       {formatBDT(b.total)}
                     </span>
                   </div>
@@ -612,7 +612,7 @@ export function ExpensesView({
                     <TableCell colSpan={2} className="text-right font-bold">
                       মোট (পোস্টেড খরচ):
                     </TableCell>
-                    <TableCell className="text-right font-mono font-bold">
+                    <TableCell className="text-right tabular-nums font-bold">
                       {formatBDT(rangeTotal)}
                     </TableCell>
                     <TableCell colSpan={canManage ? 5 : 4} />

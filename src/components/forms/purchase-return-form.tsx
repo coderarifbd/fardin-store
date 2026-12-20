@@ -234,7 +234,7 @@ export function PurchaseReturnForm({ data }: PurchaseReturnFormProps) {
             সাপ্লায়ারকে ফেরত (ক্রয় ফেরত)
           </h1>
           <p className="text-sm text-muted-foreground">
-            ইনভয়েস <span className="font-mono font-medium">{data.invoiceNo}</span>{" "}
+            ইনভয়েস <span className="tabular-nums font-medium">{data.invoiceNo}</span>{" "}
             • {formatDateBn(data.date)} • {data.supplierName}
           </p>
         </div>
@@ -281,10 +281,10 @@ export function PurchaseReturnForm({ data }: PurchaseReturnFormProps) {
                           • ইউনিট: {line.unitNameBn}
                         </div>
                       </TableCell>
-                      <TableCell className="text-right font-mono text-sm whitespace-nowrap">
+                      <TableCell className="text-right tabular-nums text-sm whitespace-nowrap">
                         {toBanglaDigits(line.purchasedQty)} {line.unitNameBn}
                       </TableCell>
-                      <TableCell className="text-right font-mono text-sm whitespace-nowrap text-muted-foreground">
+                      <TableCell className="text-right tabular-nums text-sm whitespace-nowrap text-muted-foreground">
                         {toBanglaDigits(line.alreadyReturnedQty)} {line.unitNameBn}
                       </TableCell>
                       <TableCell className="text-right text-sm whitespace-nowrap">
@@ -305,7 +305,7 @@ export function PurchaseReturnForm({ data }: PurchaseReturnFormProps) {
                           onChange={(e) => handleQtyChange(line, e.target.value)}
                           placeholder="0"
                           disabled={disabled}
-                          className="h-9 text-right font-mono"
+                          className="h-9 text-right tabular-nums"
                         />
                       </TableCell>
                       <TableCell className="text-right">
@@ -322,7 +322,7 @@ export function PurchaseReturnForm({ data }: PurchaseReturnFormProps) {
                             )
                           }
                           disabled={disabled}
-                          className="h-9 text-right font-mono"
+                          className="h-9 text-right tabular-nums"
                         />
                       </TableCell>
                     </TableRow>
@@ -431,7 +431,7 @@ export function PurchaseReturnForm({ data }: PurchaseReturnFormProps) {
               </div>
               <div className="flex justify-between border-t pt-2 text-lg font-bold">
                 <span>মোট ফেরত মূল্য</span>
-                <span className="font-mono">{formatBDT(totalAmount)}</span>
+                <span className="tabular-nums">{formatBDT(totalAmount)}</span>
               </div>
             </div>
 

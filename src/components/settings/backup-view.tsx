@@ -103,7 +103,7 @@ export function BackupView({ summary }: BackupViewProps) {
             </p>
             <p className="text-xs text-sky-700 dark:text-sky-400">
               সার্ভার/পিসি থেকে কমান্ড লাইনে ব্যাকআপ নিতে:{" "}
-              <code className="rounded bg-sky-100 px-1.5 py-0.5 font-mono dark:bg-sky-900">
+              <code className="rounded bg-sky-100 px-1.5 py-0.5 tabular-nums dark:bg-sky-900">
                 npx tsx scripts/backup.ts
               </code>
             </p>
@@ -224,7 +224,7 @@ export function BackupView({ summary }: BackupViewProps) {
 
               <div className="max-w-xs space-y-1.5">
                 <Label htmlFor="restore-confirm">
-                  নিশ্চিত করতে <span className="font-mono font-bold">RESTORE</span>{" "}
+                  নিশ্চিত করতে <span className="tabular-nums font-bold">RESTORE</span>{" "}
                   লিখুন
                 </Label>
                 <Input
@@ -233,7 +233,7 @@ export function BackupView({ summary }: BackupViewProps) {
                   onChange={(e) => setConfirmation(e.target.value)}
                   placeholder="RESTORE"
                   disabled={isRestoring}
-                  className="font-mono"
+                  className="tabular-nums"
                 />
               </div>
 

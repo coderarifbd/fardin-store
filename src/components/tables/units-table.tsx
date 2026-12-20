@@ -196,7 +196,7 @@ export function UnitsTable({ units, canEdit }: UnitsTableProps) {
                       <TableCell className="text-muted-foreground">
                         {u.name}
                       </TableCell>
-                      <TableCell className="font-mono text-xs">
+                      <TableCell className="tabular-nums text-xs">
                         {u.symbol}
                       </TableCell>
                       <TableCell>
@@ -204,7 +204,7 @@ export function UnitsTable({ units, canEdit }: UnitsTableProps) {
                           {DIMENSION_LABELS_BN[u.dimension]}
                         </Badge>
                       </TableCell>
-                      <TableCell className="font-mono text-xs">
+                      <TableCell className="tabular-nums text-xs">
                         {u.toStandard}
                       </TableCell>
                       <TableCell>

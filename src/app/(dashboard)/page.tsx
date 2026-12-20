@@ -53,7 +53,7 @@ async function DashboardContent() {
           <Card>
             <CardHeader className="pb-2">
               <CardDescription>আজকের বিক্রয় সংখ্যা</CardDescription>
-              <CardTitle className="text-2xl">
+              <CardTitle className="tabular-nums text-[28px] font-bold leading-tight">
                 {toBanglaDigits(String(data.todaySalesCount))} টি মেমো
               </CardTitle>
             </CardHeader>
@@ -61,7 +61,7 @@ async function DashboardContent() {
           <Card>
             <CardHeader className="pb-2">
               <CardDescription>আজকের মোট বিক্রয়</CardDescription>
-              <CardTitle className="font-mono text-2xl">
+              <CardTitle className="tabular-nums text-[28px] font-bold leading-tight">
                 {formatBDTBn(data.todaySalesTotal)}
               </CardTitle>
             </CardHeader>
@@ -69,7 +69,7 @@ async function DashboardContent() {
           <Card>
             <CardHeader className="pb-2">
               <CardDescription>আদায় / বাকি</CardDescription>
-              <CardTitle className="font-mono text-lg">
+              <CardTitle className="tabular-nums text-xl font-bold leading-tight">
                 {formatBDTBn(data.todayPaidTotal)} /{" "}
                 <span className="text-destructive">
                   {formatBDTBn(data.todayDueTotal)}
@@ -109,7 +109,7 @@ async function DashboardContent() {
                   <TableBody>
                     {data.recentOwnSales.map((s) => (
                       <TableRow key={s.id}>
-                        <TableCell className="font-mono text-xs font-medium">
+                        <TableCell className="tabular-nums text-xs font-medium">
                           <Link
                             href={`/sales/${s.id}`}
                             className="hover:underline"
@@ -123,14 +123,14 @@ async function DashboardContent() {
                         <TableCell className="text-sm">
                           {s.customerName}
                         </TableCell>
-                        <TableCell className="text-right font-mono text-sm font-semibold">
+                        <TableCell className="text-right tabular-nums text-sm font-semibold">
                           {formatBDTBn(s.total)}
                         </TableCell>
                         <TableCell
                           className={
                             toDec(s.due).gt(0)
-                              ? "text-right font-mono text-sm font-semibold text-destructive"
-                              : "text-right font-mono text-sm text-muted-foreground"
+                              ? "text-right tabular-nums text-sm font-semibold text-destructive"
+                              : "text-right tabular-nums text-sm text-muted-foreground"
                           }
                         >
                           {toDec(s.due).gt(0) ? formatBDTBn(s.due) : "—"}

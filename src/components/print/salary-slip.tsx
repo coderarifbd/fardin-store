@@ -61,19 +61,19 @@ export function SalarySlip({ slip, shop, printOnly = false }: SalarySlipProps) {
             </thead>
             <tbody>
               <tr>
-                <td className="border border-black px-2 py-1.5 font-mono">
+                <td className="border border-black px-2 py-1.5 tabular-nums">
                   {toBanglaDigits(String(slip.daysInMonth))} দিন
                 </td>
-                <td className="border border-black px-2 py-1.5 font-mono">
+                <td className="border border-black px-2 py-1.5 tabular-nums">
                   {toBanglaDigits(String(slip.presentDays))} দিন
                 </td>
-                <td className="border border-black px-2 py-1.5 font-mono">
+                <td className="border border-black px-2 py-1.5 tabular-nums">
                   {toBanglaDigits(String(slip.absentDays))} দিন
                 </td>
-                <td className="border border-black px-2 py-1.5 font-mono">
+                <td className="border border-black px-2 py-1.5 tabular-nums">
                   {toBanglaDigits(String(slip.halfDays))} দিন
                 </td>
-                <td className="border border-black px-2 py-1.5 font-mono">
+                <td className="border border-black px-2 py-1.5 tabular-nums">
                   {toBanglaDigits(String(slip.leaveDays))} দিন
                 </td>
               </tr>
@@ -96,7 +96,7 @@ export function SalarySlip({ slip, shop, printOnly = false }: SalarySlipProps) {
               <td className="border border-black px-3 py-1.5">
                 মূল বেতন (Basic Salary)
               </td>
-              <td className="border border-black px-3 py-1.5 text-right font-mono">
+              <td className="border border-black px-3 py-1.5 text-right tabular-nums">
                 {formatBDTBn(slip.basic)}
               </td>
             </tr>
@@ -105,7 +105,7 @@ export function SalarySlip({ slip, shop, printOnly = false }: SalarySlipProps) {
                 <td className="border border-black px-3 py-1.5">
                   বোনাস (Bonus)
                 </td>
-                <td className="border border-black px-3 py-1.5 text-right font-mono">
+                <td className="border border-black px-3 py-1.5 text-right tabular-nums">
                   +{formatBDTBn(slip.bonus)}
                 </td>
               </tr>
@@ -115,7 +115,7 @@ export function SalarySlip({ slip, shop, printOnly = false }: SalarySlipProps) {
                 <td className="border border-black px-3 py-1.5">
                   কর্তন (অনুপস্থিতি ও অন্যান্য)
                 </td>
-                <td className="border border-black px-3 py-1.5 text-right font-mono">
+                <td className="border border-black px-3 py-1.5 text-right tabular-nums">
                   −{formatBDTBn(slip.deduction)}
                 </td>
               </tr>
@@ -125,7 +125,7 @@ export function SalarySlip({ slip, shop, printOnly = false }: SalarySlipProps) {
                 <td className="border border-black px-3 py-1.5">
                   অগ্রিম সমন্বয় (Advance Adjusted)
                 </td>
-                <td className="border border-black px-3 py-1.5 text-right font-mono">
+                <td className="border border-black px-3 py-1.5 text-right tabular-nums">
                   −{formatBDTBn(slip.advanceAdjusted)}
                 </td>
               </tr>
@@ -134,7 +134,7 @@ export function SalarySlip({ slip, shop, printOnly = false }: SalarySlipProps) {
               <td className="border border-black px-3 py-2">
                 নিট পরিশোধিত বেতন (Net Paid)
               </td>
-              <td className="border border-black px-3 py-2 text-right font-mono">
+              <td className="border border-black px-3 py-2 text-right tabular-nums">
                 {formatBDTBn(slip.netPaid)}
               </td>
             </tr>

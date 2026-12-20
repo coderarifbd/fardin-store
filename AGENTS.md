@@ -54,7 +54,7 @@ and daily / monthly / yearly income-expense reports.
 - Check roles on the server (`requireRole()`), not only by hiding menu items.
 
 ## UI
-- Labels in Bangla; English in small text where helpful. Font: Hind Siliguri.
+- Labels in Bangla; English in small text where helpful. Fonts: Noto Sans Bengali + Inter. Never use monospace fonts for numbers; use tabular-nums.
 - Must work on mobile (375px wide) and on a laptop at the shop counter.
 - Every list: search, filters, pagination, empty state, loading state.
 - Errors shown in clear Bangla.

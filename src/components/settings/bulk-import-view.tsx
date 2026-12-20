@@ -45,7 +45,7 @@ const TYPE_META: Record<
   products: {
     label: "প্রোডাক্ট ও শুরুর স্টক",
     description:
-      "SKU, নাম, ক্যাটাগরি, ব্র্যান্ড, বেস ও অতিরিক্ত ইউনিট (সর্বোচ্চ ৩টি), দাম এবং শুরুর স্টক একসাথে আপলোড করুন। অনুপস্থিত ক্যাটাগরি/ব্র্যান্ড স্বয়ংক্রিয় তৈরি হবে।",
+      "SKU, নাম, ক্যাটাগরি, ব্র্যান্ড, বেস ও অতিরিক্ত ইউনিট (সর্বোচ্চ ৩টি অতিরিক্ত ইউনিট), দাম এবং শুরুর স্টক একসাথে আপলোড করুন। অনুপস্থিত ক্যাটাগরি/ব্র্যান্ড স্বয়ংক্রিয় তৈরি হবে।",
   },
   customers: {
     label: "কাস্টমার ও বাকি",
@@ -131,7 +131,7 @@ export function BulkImportView() {
       }
       setCommitResult(res.result);
       toast.success(
-        `ইমপোর্ট সফল! নতুন: ${toBanglaDigits(String(res.result.createdCount))}, আপডেট: ${toBanglaDigits(String(res.result.updatedCount))}`,
+        `ইমপোর্ট সফল! নতুন: ${toBanglaDigits(String(res.result.createdCount))}, আপডেট: ${toBanglaDigits(String(res.result.updatedCount))}, অপরিবর্তিত: ${toBanglaDigits(String(res.result.unchangedCount))}`,
       );
     });
   };
@@ -170,14 +170,25 @@ export function BulkImportView() {
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <a
-              href={`/api/import/template?type=${type}`}
-              download
-              className="inline-flex items-center justify-center gap-2 rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
-            >
-              <Download className="size-4 text-primary" />
-              বাংলা টেমপ্লেট ডাউনলোড (.xlsx)
-            </a>
+            <div className="flex flex-wrap items-center gap-2">
+              <a
+                href={`/api/import/template?type=${type}`}
+                download
+                className="inline-flex items-center justify-center gap-2 rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
+              >
+                <Download className="size-4 text-primary" />
+                বাংলা টেমপ্লেট ডাউনলোড (.xlsx)
+              </a>
+
+              <a
+                href={`/api/export/${type}?scope=all`}
+                download
+                className="inline-flex items-center justify-center gap-2 rounded-md border bg-secondary/40 px-4 py-2 text-sm font-medium hover:bg-secondary"
+              >
+                <FileSpreadsheet className="size-4 text-emerald-700 dark:text-emerald-400" />
+                বর্তমান ডেটা এক্সপোর্ট (.xlsx)
+              </a>
+            </div>
 
             <div className="flex flex-wrap items-center gap-2">
               <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm hover:bg-muted">
@@ -230,6 +241,10 @@ export function BulkImportView() {
                 <strong>{toBanglaDigits(String(commitResult.createdCount))}</strong>{" "}
                 টি • আপডেট হয়েছে:{" "}
                 <strong>{toBanglaDigits(String(commitResult.updatedCount))}</strong>{" "}
+                টি • অপরিবর্তিত:{" "}
+                <strong>
+                  {toBanglaDigits(String(commitResult.unchangedCount))}
+                </strong>{" "}
                 টি
                 {commitResult.type === "products" && (
                   <>
@@ -280,6 +295,15 @@ export function BulkImportView() {
           </CardHeader>
 
           <CardContent>
+            {preview.type === "products" && (
+              <div className="mb-4 rounded-lg border border-sky-300 bg-sky-50/70 p-3 text-xs text-sky-900 dark:border-sky-900 dark:bg-sky-950/30 dark:text-sky-200">
+                <strong>গুরুত্বপূর্ণ নিয়ম:</strong> এক্সপোর্ট করা ফাইল এডিট করে
+                পুনরায় ইমপোর্ট করলে SKU অনুযায়ী পণ্যের তথ্য ও দাম আপডেট হবে,
+                কিন্তু <strong>স্টক কখনো পরিবর্তন হবে না</strong> (স্টক শুধু ক্রয়,
+                বিক্রয় বা সমন্বয়ের মাধ্যমে পরিবর্তিত হয়)।
+              </div>
+            )}
+
             {preview.errorRows > 0 && (
               <div className="mb-4 flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
                 <AlertCircle className="mt-0.5 size-4 shrink-0" />
@@ -328,7 +352,7 @@ export function BulkImportView() {
                             {r.mode === "CREATE" ? "নতুন" : "আপডেট"}
                           </Badge>
                         </TableCell>
-                        <TableCell className="font-mono text-xs">
+                        <TableCell className="tabular-nums text-xs">
                           {r.sku || "—"}
                         </TableCell>
                         <TableCell>
@@ -415,13 +439,13 @@ export function BulkImportView() {
                         <TableCell className="font-medium">
                           {r.name || "—"}
                         </TableCell>
-                        <TableCell className="font-mono text-xs">
+                        <TableCell className="tabular-nums text-xs">
                           {r.phone ?? "—"}
                         </TableCell>
                         <TableCell className="text-xs">
                           {r.address ?? "—"}
                         </TableCell>
-                        <TableCell className="text-right font-mono text-xs">
+                        <TableCell className="text-right tabular-nums text-xs">
                           {r.mode === "UPDATE"
                             ? "অপরিবর্তিত"
                             : formatBDTBn(r.openingBalance)}

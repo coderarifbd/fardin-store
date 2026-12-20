@@ -291,7 +291,7 @@ export function StockAdjustForm({
                   </span>
                   <span>
                     গড় ক্রয়মূল্য:{" "}
-                    <strong className="font-mono text-foreground">
+                    <strong className="tabular-nums text-foreground">
                       {formatBDT(selectedProduct.avgCost)}/
                       {selectedProduct.baseUnitNameBn}
                     </strong>
@@ -388,7 +388,7 @@ export function StockAdjustForm({
                   onChange={(e) => setQty(e.target.value)}
                   placeholder="0"
                   disabled={!selectedProduct || isPending}
-                  className="font-mono"
+                  className="tabular-nums"
                 />
               </div>
             </div>
@@ -405,7 +405,7 @@ export function StockAdjustForm({
               >
                 <p>
                   বেস ইউনিটে পরিবর্তন:{" "}
-                  <strong className="font-mono">
+                  <strong className="tabular-nums">
                     {direction === "IN" ? "+" : "−"}
                     {toBanglaDigits(qtyBasePreview.toString())}{" "}
                     {selectedProduct.baseUnitNameBn}
@@ -413,7 +413,7 @@ export function StockAdjustForm({
                 </p>
                 <p>
                   সমন্বয়ের পর স্টক:{" "}
-                  <strong className="font-mono">
+                  <strong className="tabular-nums">
                     {toBanglaDigits(projectedStock.toString())}{" "}
                     {selectedProduct.baseUnitNameBn}
                   </strong>

@@ -276,7 +276,7 @@ export function EmployeesListView({
         <Card>
           <CardHeader className="pb-2">
             <CardDescription>মোট মাসিক বেতন (সক্রিয়)</CardDescription>
-            <CardTitle className="font-mono text-2xl">
+            <CardTitle className="tabular-nums text-2xl">
               {formatBDT(totalMonthlySalary)}
             </CardTitle>
           </CardHeader>
@@ -284,7 +284,7 @@ export function EmployeesListView({
         <Card>
           <CardHeader className="pb-2">
             <CardDescription>মোট বকেয়া অগ্রিম</CardDescription>
-            <CardTitle className="font-mono text-2xl text-amber-700 dark:text-amber-400">
+            <CardTitle className="tabular-nums text-2xl text-amber-700 dark:text-amber-400">
               {formatBDT(totalOutstandingAdvance)}
             </CardTitle>
           </CardHeader>
@@ -373,20 +373,20 @@ export function EmployeesListView({
                             )}
                           </div>
                         </TableCell>
-                        <TableCell className="font-mono text-xs sm:text-sm">
+                        <TableCell className="tabular-nums text-xs sm:text-sm">
                           {emp.phone ?? "—"}
                         </TableCell>
                         <TableCell className="whitespace-nowrap text-xs sm:text-sm">
                           {formatDateBn(emp.joinDate)}
                         </TableCell>
-                        <TableCell className="text-right font-mono text-sm whitespace-nowrap">
+                        <TableCell className="text-right tabular-nums text-sm whitespace-nowrap">
                           {formatBDT(emp.monthlySalary)}
                         </TableCell>
                         <TableCell
                           className={
                             hasAdv
-                              ? "text-right font-mono text-sm font-semibold text-amber-700 dark:text-amber-400 whitespace-nowrap"
-                              : "text-right font-mono text-sm text-muted-foreground whitespace-nowrap"
+                              ? "text-right tabular-nums text-sm font-semibold text-amber-700 dark:text-amber-400 whitespace-nowrap"
+                              : "text-right tabular-nums text-sm text-muted-foreground whitespace-nowrap"
                           }
                         >
                           {formatBDT(emp.outstandingAdvance)}
@@ -517,7 +517,7 @@ export function EmployeesListView({
                   min="1"
                   value={monthlySalary}
                   onChange={(e) => setMonthlySalary(e.target.value)}
-                  className="font-mono"
+                  className="tabular-nums"
                   required
                   disabled={isPending}
                 />
@@ -622,7 +622,7 @@ export function EmployeesListView({
                   min="1"
                   value={advAmount}
                   onChange={(e) => setAdvAmount(e.target.value)}
-                  className="font-mono"
+                  className="tabular-nums"
                   required
                   disabled={isPending}
                 />

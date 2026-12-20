@@ -411,7 +411,7 @@ export function PartyStatement({
               >
                 <div className="space-y-0.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-sm font-semibold">
+                    <span className="tabular-nums text-sm font-semibold">
                       {formatBDT(pay.amount)}
                     </span>
                     <Badge variant="outline">{pay.accountName}</Badge>

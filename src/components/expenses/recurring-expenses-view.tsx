@@ -220,7 +220,7 @@ export function RecurringExpensesView({
                         প্রতি মাসের {toBanglaDigits(String(item.dayOfMonth))}{" "}
                         তারিখ
                       </TableCell>
-                      <TableCell className="text-right font-mono font-semibold whitespace-nowrap">
+                      <TableCell className="text-right tabular-nums font-semibold whitespace-nowrap">
                         {formatBDT(item.amount)}
                       </TableCell>
                       <TableCell>
@@ -351,7 +351,7 @@ export function RecurringExpensesView({
                   min="0.01"
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
-                  className="font-mono"
+                  className="tabular-nums"
                   required
                   disabled={isPending}
                 />
@@ -366,7 +366,7 @@ export function RecurringExpensesView({
                   max="31"
                   value={dayOfMonth}
                   onChange={(e) => setDayOfMonth(e.target.value)}
-                  className="font-mono"
+                  className="tabular-nums"
                   required
                   disabled={isPending}
                 />

@@ -210,7 +210,7 @@ export function UsersTable({ users, currentUserId }: UsersTableProps) {
                             </Badge>
                           )}
                         </TableCell>
-                        <TableCell className="font-mono text-xs sm:text-sm">
+                        <TableCell className="tabular-nums text-xs sm:text-sm">
                           {u.phone}
                         </TableCell>
                         <TableCell>

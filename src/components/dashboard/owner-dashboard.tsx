@@ -77,7 +77,7 @@ export function OwnerDashboard({ userName, data }: OwnerDashboardProps) {
         <Card>
           <CardHeader className="pb-2">
             <CardDescription>আজকের বিক্রয় (নিট)</CardDescription>
-            <CardTitle className="font-mono text-2xl">
+            <CardTitle className="tabular-nums text-[28px] font-bold leading-tight">
               {formatBDTBn(data.todayNetSales)}
             </CardTitle>
           </CardHeader>
@@ -86,7 +86,7 @@ export function OwnerDashboard({ userName, data }: OwnerDashboardProps) {
         <Card>
           <CardHeader className="pb-2">
             <CardDescription>আজকের লাভ (মোট)</CardDescription>
-            <CardTitle className="font-mono text-2xl text-emerald-700 dark:text-emerald-400">
+            <CardTitle className="tabular-nums text-[28px] font-bold leading-tight text-emerald-700 dark:text-emerald-400">
               {formatBDTBn(data.todayGrossProfit)}
             </CardTitle>
           </CardHeader>
@@ -98,8 +98,8 @@ export function OwnerDashboard({ userName, data }: OwnerDashboardProps) {
             <CardTitle
               className={
                 monthNetDec.lt(0)
-                  ? "font-mono text-2xl text-destructive"
-                  : "font-mono text-2xl text-emerald-700 dark:text-emerald-400"
+                  ? "tabular-nums text-[28px] font-bold leading-tight text-destructive"
+                  : "tabular-nums text-[28px] font-bold leading-tight text-emerald-700 dark:text-emerald-400"
               }
             >
               {formatBDTBn(data.monthNetProfit)}
@@ -114,7 +114,7 @@ export function OwnerDashboard({ userName, data }: OwnerDashboardProps) {
                 <span>ক্যাশে আছে</span>
                 <Banknote className="size-4 text-emerald-600" />
               </CardDescription>
-              <CardTitle className="font-mono text-2xl">
+              <CardTitle className="tabular-nums text-[28px] font-bold leading-tight">
                 {formatBDTBn(data.cashBalance)}
               </CardTitle>
             </CardHeader>
@@ -128,7 +128,7 @@ export function OwnerDashboard({ userName, data }: OwnerDashboardProps) {
                 <span>মোট পাওনা (কাস্টমার)</span>
                 <ArrowUpRight className="size-4 text-muted-foreground" />
               </CardDescription>
-              <CardTitle className="font-mono text-xl text-emerald-700 dark:text-emerald-400">
+              <CardTitle className="tabular-nums text-[28px] font-bold leading-tight text-emerald-700 dark:text-emerald-400">
                 {formatBDTBn(data.totalReceivable)}
               </CardTitle>
             </CardHeader>
@@ -142,7 +142,7 @@ export function OwnerDashboard({ userName, data }: OwnerDashboardProps) {
                 <span>মোট দেনা (সাপ্লায়ার)</span>
                 <ArrowUpRight className="size-4 text-muted-foreground" />
               </CardDescription>
-              <CardTitle className="font-mono text-xl text-destructive">
+              <CardTitle className="tabular-nums text-[28px] font-bold leading-tight text-destructive">
                 {formatBDTBn(data.totalPayable)}
               </CardTitle>
             </CardHeader>
@@ -171,8 +171,8 @@ export function OwnerDashboard({ userName, data }: OwnerDashboardProps) {
               <CardTitle
                 className={
                   data.lowStockCount > 0
-                    ? "text-xl text-destructive"
-                    : "text-xl"
+                    ? "tabular-nums text-[28px] font-bold leading-tight text-destructive"
+                    : "tabular-nums text-[28px] font-bold leading-tight"
                 }
               >
                 {toBanglaDigits(String(data.lowStockCount))} টি পণ্য
@@ -202,7 +202,7 @@ export function OwnerDashboard({ userName, data }: OwnerDashboardProps) {
                   <p className="truncate text-sm font-semibold">{rec.name}</p>
                   <p className="text-xs text-muted-foreground">
                     প্রতি মাসের {toBanglaDigits(String(rec.dayOfMonth))} তারিখ •{" "}
-                    <span className="font-mono font-semibold text-destructive">
+                    <span className="tabular-nums font-semibold text-destructive">
                       {formatBDTBn(rec.amount)}
                     </span>
                   </p>
@@ -283,10 +283,10 @@ export function OwnerDashboard({ userName, data }: OwnerDashboardProps) {
                         <TableCell className="text-right text-xs whitespace-nowrap">
                           {p.qtyDisplay}
                         </TableCell>
-                        <TableCell className="text-right font-mono text-xs whitespace-nowrap">
+                        <TableCell className="text-right tabular-nums text-xs whitespace-nowrap">
                           {formatBDTBn(p.netSales)}
                         </TableCell>
-                        <TableCell className="text-right font-mono text-xs font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                        <TableCell className="text-right tabular-nums text-xs font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
                           {formatBDTBn(p.profit)}
                         </TableCell>
                       </TableRow>
@@ -333,7 +333,7 @@ export function OwnerDashboard({ userName, data }: OwnerDashboardProps) {
                         <TableCell className="whitespace-nowrap">
                           <Link
                             href={`/sales/${s.id}`}
-                            className="font-mono text-xs font-medium hover:underline"
+                            className="tabular-nums text-xs font-medium hover:underline"
                           >
                             {s.invoiceNo}
                           </Link>
@@ -344,12 +344,12 @@ export function OwnerDashboard({ userName, data }: OwnerDashboardProps) {
                         <TableCell className="max-w-[130px] truncate text-xs">
                           {s.customerName}
                         </TableCell>
-                        <TableCell className="text-right font-mono text-xs font-semibold whitespace-nowrap">
+                        <TableCell className="text-right tabular-nums text-xs font-semibold whitespace-nowrap">
                           {formatBDTBn(s.total)}
                         </TableCell>
-                        <TableCell className="text-right font-mono text-xs whitespace-nowrap">
+                        <TableCell className="text-right tabular-nums text-xs whitespace-nowrap">
                           {toDec(s.due).gt(0) ? (
-                            <Badge variant="destructive" className="font-mono">
+                            <Badge variant="destructive" className="tabular-nums">
                               {formatBDTBn(s.due)}
                             </Badge>
                           ) : (

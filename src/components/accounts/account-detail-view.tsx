@@ -128,7 +128,7 @@ export function AccountDetailView({
             </div>
             <p className="text-sm text-muted-foreground">
               বর্তমান মোট ব্যালেন্স:{" "}
-              <span className="font-mono font-semibold text-foreground">
+              <span className="tabular-nums font-semibold text-foreground">
                 {formatBDT(account.balance)}
               </span>
             </p>
@@ -164,7 +164,7 @@ export function AccountDetailView({
         <Card>
           <CardHeader className="pb-2">
             <CardDescription>শুরুর ব্যালেন্স</CardDescription>
-            <CardTitle className="font-mono text-lg">
+            <CardTitle className="tabular-nums text-lg">
               {formatBDT(account.rangeOpeningBalance)}
             </CardTitle>
           </CardHeader>
@@ -172,7 +172,7 @@ export function AccountDetailView({
         <Card>
           <CardHeader className="pb-2">
             <CardDescription>মোট জমা (IN)</CardDescription>
-            <CardTitle className="font-mono text-lg text-emerald-700 dark:text-emerald-400">
+            <CardTitle className="tabular-nums text-lg text-emerald-700 dark:text-emerald-400">
               +{formatBDT(account.rangeTotalIn)}
             </CardTitle>
           </CardHeader>
@@ -180,7 +180,7 @@ export function AccountDetailView({
         <Card>
           <CardHeader className="pb-2">
             <CardDescription>মোট প্রদান (OUT)</CardDescription>
-            <CardTitle className="font-mono text-lg text-destructive">
+            <CardTitle className="tabular-nums text-lg text-destructive">
               −{formatBDT(account.rangeTotalOut)}
             </CardTitle>
           </CardHeader>
@@ -188,7 +188,7 @@ export function AccountDetailView({
         <Card>
           <CardHeader className="pb-2">
             <CardDescription>সমাপনী ব্যালেন্স</CardDescription>
-            <CardTitle className="font-mono text-lg">
+            <CardTitle className="tabular-nums text-lg">
               {formatBDT(account.rangeClosingBalance)}
             </CardTitle>
           </CardHeader>
@@ -225,9 +225,9 @@ export function AccountDetailView({
                     {formatDateBn(fromYmd)}
                   </TableCell>
                   <TableCell colSpan={3}>শুরুর ব্যালেন্স (Opening)</TableCell>
-                  <TableCell className="text-right font-mono">—</TableCell>
-                  <TableCell className="text-right font-mono">—</TableCell>
-                  <TableCell className="text-right font-mono font-semibold">
+                  <TableCell className="text-right tabular-nums">—</TableCell>
+                  <TableCell className="text-right tabular-nums">—</TableCell>
+                  <TableCell className="text-right tabular-nums font-semibold">
                     {formatBDT(account.rangeOpeningBalance)}
                   </TableCell>
                   <TableCell />
@@ -282,26 +282,26 @@ export function AccountDetailView({
                           {row.refHref && row.refLabel ? (
                             <Link
                               href={row.refHref}
-                              className="inline-flex items-center gap-1 font-mono text-primary hover:underline"
+                              className="inline-flex items-center gap-1 tabular-nums text-primary hover:underline"
                             >
                               {row.refLabel}
                               <ExternalLink className="size-3" />
                             </Link>
                           ) : row.refLabel ? (
-                            <span className="font-mono text-muted-foreground">
+                            <span className="tabular-nums text-muted-foreground">
                               {row.refLabel}
                             </span>
                           ) : (
                             <span className="text-muted-foreground">—</span>
                           )}
                         </TableCell>
-                        <TableCell className="text-right font-mono text-sm whitespace-nowrap text-emerald-700 dark:text-emerald-400">
+                        <TableCell className="text-right tabular-nums text-sm whitespace-nowrap text-emerald-700 dark:text-emerald-400">
                           {hasIn ? formatBDT(row.inAmount) : "—"}
                         </TableCell>
-                        <TableCell className="text-right font-mono text-sm whitespace-nowrap text-destructive">
+                        <TableCell className="text-right tabular-nums text-sm whitespace-nowrap text-destructive">
                           {hasOut ? formatBDT(row.outAmount) : "—"}
                         </TableCell>
-                        <TableCell className="text-right font-mono text-sm font-semibold whitespace-nowrap">
+                        <TableCell className="text-right tabular-nums text-sm font-semibold whitespace-nowrap">
                           {formatBDT(row.runningBalance)}
                         </TableCell>
                         <TableCell className="text-right">
@@ -331,13 +331,13 @@ export function AccountDetailView({
                   <TableCell colSpan={4} className="text-right font-bold">
                     মোট (নির্বাচিত সময়):
                   </TableCell>
-                  <TableCell className="text-right font-mono font-bold text-emerald-700 dark:text-emerald-400">
+                  <TableCell className="text-right tabular-nums font-bold text-emerald-700 dark:text-emerald-400">
                     {formatBDT(account.rangeTotalIn)}
                   </TableCell>
-                  <TableCell className="text-right font-mono font-bold text-destructive">
+                  <TableCell className="text-right tabular-nums font-bold text-destructive">
                     {formatBDT(account.rangeTotalOut)}
                   </TableCell>
-                  <TableCell className="text-right font-mono font-bold">
+                  <TableCell className="text-right tabular-nums font-bold">
                     {formatBDT(account.rangeClosingBalance)}
                   </TableCell>
                   <TableCell />

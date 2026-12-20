@@ -138,7 +138,7 @@ export function SaleDetailView({
           </LinkButton>
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="font-mono text-2xl font-bold tracking-tight">
+              <h1 className="tabular-nums text-2xl font-bold tracking-tight">
                 {sale.invoiceNo}
               </h1>
               <Badge
@@ -222,7 +222,7 @@ export function SaleDetailView({
             <Card>
               <CardHeader className="pb-2">
                 <CardDescription>ক্রয় খরচ (COGS)</CardDescription>
-                <CardTitle className="font-mono text-lg">
+                <CardTitle className="tabular-nums text-lg">
                   {formatBDT(sale.costTotal)}
                 </CardTitle>
               </CardHeader>
@@ -235,8 +235,8 @@ export function SaleDetailView({
                 <CardTitle
                   className={
                     toDec(sale.grossProfit).lt(0)
-                      ? "font-mono text-lg text-destructive"
-                      : "font-mono text-lg text-emerald-700 dark:text-emerald-400"
+                      ? "tabular-nums text-lg text-destructive"
+                      : "tabular-nums text-lg text-emerald-700 dark:text-emerald-400"
                   }
                 >
                   {formatBDT(sale.grossProfit)}
@@ -312,7 +312,7 @@ export function SaleDetailView({
                   <div>
                     <p className="text-sm font-semibold">
                       {formatDateBn(ret.date, { withTime: true })} • মোট ফেরত:{" "}
-                      <span className="font-mono text-destructive">
+                      <span className="tabular-nums text-destructive">
                         {formatBDT(ret.total)}
                       </span>
                     </p>
@@ -349,7 +349,7 @@ export function SaleDetailView({
                       className="flex items-center justify-between gap-2 px-3 py-1.5"
                     >
                       <span>{ri.productNameBn || ri.productName}</span>
-                      <span className="font-mono text-muted-foreground">
+                      <span className="tabular-nums text-muted-foreground">
                         {toBanglaDigits(ri.qty)} {ri.unitNameBn} —{" "}
                         <strong className="text-foreground">
                           {formatBDT(ri.amount)}

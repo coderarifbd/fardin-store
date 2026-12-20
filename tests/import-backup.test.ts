@@ -143,8 +143,14 @@ function createMockImportDb() {
     },
     product: {
       findMany: async () => products,
-      findUnique: async ({ where }: { where: { sku: string } }) =>
-        products.find((p) => p.sku === where.sku) ?? null,
+      findUnique: async ({ where }: { where: { sku: string } }) => {
+        const p = products.find((x) => x.sku === where.sku);
+        if (!p) return null;
+        return {
+          ...p,
+          productUnits: productUnits.filter((pu) => pu.productId === p.id),
+        };
+      },
       create: async ({
         data,
       }: {
@@ -308,6 +314,10 @@ describe("Phase 13 — Bulk Import", () => {
         "",
         "",
         "",
+        "",
+        "",
+        "",
+        "",
         3,
         "কয়েল",
         1800,
@@ -331,6 +341,10 @@ describe("Phase 13 — Bulk Import", () => {
         "",
         "",
         "",
+        "",
+        "",
+        "",
+        "",
         2,
         "বক্স",
         640,
@@ -346,6 +360,10 @@ describe("Phase 13 — Bulk Import", () => {
         15,
         160,
         120,
+        "",
+        "",
+        "",
+        "",
         "",
         "",
         "",
@@ -398,10 +416,11 @@ describe("Phase 13 — Bulk Import", () => {
     expect(mock.state.stockMovements).toHaveLength(3);
     expect(mock.state.auditLogs).toHaveLength(1);
 
-    // Re-uploading the exact same file updates info but NEVER duplicates opening stock!
+    // Re-uploading the exact same file produces 0 changes and NEVER duplicates opening stock!
     const res2 = await commitImport("products", buf, "owner-1", mock.client);
     expect(res2.createdCount).toBe(0);
-    expect(res2.updatedCount).toBe(3);
+    expect(res2.updatedCount).toBe(0);
+    expect(res2.unchangedCount).toBe(3);
     expect(res2.openingStockCount).toBe(0);
     expect(mock.state.stockMovements).toHaveLength(3);
     expect(wire.stockQty).toBe("300.000");
@@ -430,6 +449,10 @@ describe("Phase 13 — Bulk Import", () => {
         "",
         "",
         "",
+        "",
+        "",
+        "",
+        "",
         2.5,
         "পিস",
         60,
@@ -445,6 +468,10 @@ describe("Phase 13 — Bulk Import", () => {
         0,
         10,
         5,
+        "",
+        "",
+        "",
+        "",
         "",
         "",
         "",

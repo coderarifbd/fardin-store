@@ -15,15 +15,31 @@ import {
 import { formatBDTBn, toBanglaDigits } from "@/lib/money";
 import type { TrendBucketPoint } from "@/lib/services/report";
 
-function formatShortAxis(val: number): string {
-  if (Math.abs(val) >= 100000) {
-    return `${toBanglaDigits((val / 100000).toFixed(1))}লাখ`;
+export function formatShortAxis(val: number): string {
+  const sign = val < 0 ? "-" : "";
+  const abs = Math.abs(val);
+  if (abs >= 100000) {
+    const num = (abs / 100000).toFixed(1).replace(/\.0$/, "");
+    return `${sign}${toBanglaDigits(num)} লাখ`;
   }
-  if (Math.abs(val) >= 1000) {
-    return `${toBanglaDigits((val / 1000).toFixed(0))}হাজার`;
+  if (abs >= 1000) {
+    const num = (abs / 1000).toFixed(abs >= 10000 ? 0 : 1).replace(/\.0$/, "");
+    return `${sign}${toBanglaDigits(num)} হাজার`;
   }
-  return toBanglaDigits(String(Math.round(val)));
+  return `${sign}${toBanglaDigits(String(Math.round(abs)))}`;
 }
+
+const AXIS_TICK_STYLE = {
+  fontSize: 12,
+  fontFamily: "var(--font-sans)",
+  fill: "var(--muted-foreground)",
+};
+
+const TOOLTIP_STYLE = {
+  fontFamily: "var(--font-sans)",
+  fontSize: 13,
+  fontVariantNumeric: "tabular-nums" as const,
+};
 
 interface TrendLineChartProps {
   data: TrendBucketPoint[];
@@ -36,20 +52,25 @@ export function TrendLineChart({ data, mode }: TrendLineChartProps) {
       <ResponsiveContainer width="100%" height="100%">
         <LineChart
           data={data}
-          margin={{ top: 10, right: 16, left: 4, bottom: 0 }}
+          margin={{ top: 10, right: 16, left: 8, bottom: 0 }}
         >
           <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
           <XAxis
             dataKey="label"
-            tick={{ fontSize: 11 }}
+            tick={AXIS_TICK_STYLE}
             interval="preserveStartEnd"
           />
-          <YAxis tickFormatter={formatShortAxis} tick={{ fontSize: 11 }} width={58} />
-          <Tooltip
-            formatter={(value) => formatBDTBn(Number(value ?? 0))}
-            labelFormatter={(label) => `দিন: ${String(label)}`}
+          <YAxis
+            tickFormatter={formatShortAxis}
+            tick={AXIS_TICK_STYLE}
+            width={68}
           />
-          <Legend />
+          <Tooltip
+            contentStyle={TOOLTIP_STYLE}
+            formatter={(value) => formatBDTBn(Number(value ?? 0))}
+            labelFormatter={(label) => `তারিখ: ${String(label)}`}
+          />
+          <Legend wrapperStyle={{ fontSize: 12, fontFamily: "var(--font-sans)" }} />
           <Line
             type="monotone"
             dataKey="netSales"
@@ -93,17 +114,44 @@ export function YearlyBarChart({ data }: YearlyBarChartProps) {
       <ResponsiveContainer width="100%" height="100%">
         <BarChart
           data={data}
-          margin={{ top: 10, right: 16, left: 4, bottom: 0 }}
+          margin={{ top: 10, right: 16, left: 8, bottom: 0 }}
         >
           <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
-          <XAxis dataKey="label" tick={{ fontSize: 10 }} />
-          <YAxis tickFormatter={formatShortAxis} tick={{ fontSize: 11 }} width={58} />
-          <Tooltip formatter={(value) => formatBDTBn(Number(value ?? 0))} />
-          <Legend />
-          <Bar dataKey="netSales" name="নিট বিক্রয়" fill="#2563eb" radius={[3, 3, 0, 0]} />
-          <Bar dataKey="grossProfit" name="মোট লাভ" fill="#0ea5e9" radius={[3, 3, 0, 0]} />
-          <Bar dataKey="expenses" name="খরচ ও বেতন" fill="#f97316" radius={[3, 3, 0, 0]} />
-          <Bar dataKey="netProfit" name="নিট লাভ" fill="#16a34a" radius={[3, 3, 0, 0]} />
+          <XAxis dataKey="label" tick={AXIS_TICK_STYLE} />
+          <YAxis
+            tickFormatter={formatShortAxis}
+            tick={AXIS_TICK_STYLE}
+            width={68}
+          />
+          <Tooltip
+            contentStyle={TOOLTIP_STYLE}
+            formatter={(value) => formatBDTBn(Number(value ?? 0))}
+          />
+          <Legend wrapperStyle={{ fontSize: 12, fontFamily: "var(--font-sans)" }} />
+          <Bar
+            dataKey="netSales"
+            name="নিট বিক্রয়"
+            fill="#2563eb"
+            radius={[3, 3, 0, 0]}
+          />
+          <Bar
+            dataKey="grossProfit"
+            name="মোট লাভ"
+            fill="#0ea5e9"
+            radius={[3, 3, 0, 0]}
+          />
+          <Bar
+            dataKey="expenses"
+            name="খরচ ও বেতন"
+            fill="#f97316"
+            radius={[3, 3, 0, 0]}
+          />
+          <Bar
+            dataKey="netProfit"
+            name="নিট লাভ"
+            fill="#16a34a"
+            radius={[3, 3, 0, 0]}
+          />
         </BarChart>
       </ResponsiveContainer>
     </div>

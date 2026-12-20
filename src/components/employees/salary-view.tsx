@@ -374,7 +374,7 @@ export function SalaryView({ sheet, shop, isOwner }: SalaryViewProps) {
           <Card>
             <CardHeader className="pb-2">
               <CardDescription>মোট মূল বেতন</CardDescription>
-              <CardTitle className="font-mono text-2xl">
+              <CardTitle className="tabular-nums text-2xl">
                 {formatBDT(sheet.totalBasic)}
               </CardTitle>
             </CardHeader>
@@ -382,7 +382,7 @@ export function SalaryView({ sheet, shop, isOwner }: SalaryViewProps) {
           <Card>
             <CardHeader className="pb-2">
               <CardDescription>এই মাসে পরিশোধিত (নিট)</CardDescription>
-              <CardTitle className="font-mono text-2xl text-emerald-700 dark:text-emerald-400">
+              <CardTitle className="tabular-nums text-2xl text-emerald-700 dark:text-emerald-400">
                 {formatBDT(sheet.totalPaidNet)}
               </CardTitle>
             </CardHeader>
@@ -489,7 +489,7 @@ export function SalaryView({ sheet, shop, isOwner }: SalaryViewProps) {
                               {row.designation ?? "কর্মচারী"}
                             </p>
                           </TableCell>
-                          <TableCell className="text-right font-mono text-sm whitespace-nowrap">
+                          <TableCell className="text-right tabular-nums text-sm whitespace-nowrap">
                             {formatBDT(row.basic)}
                           </TableCell>
                           <TableCell className="text-center text-xs whitespace-nowrap">
@@ -503,12 +503,12 @@ export function SalaryView({ sheet, shop, isOwner }: SalaryViewProps) {
                               অর্ধ:{toBanglaDigits(String(row.halfDays))}
                             </span>
                           </TableCell>
-                          <TableCell className="text-right font-mono text-sm whitespace-nowrap text-muted-foreground">
+                          <TableCell className="text-right tabular-nums text-sm whitespace-nowrap text-muted-foreground">
                             {formatBDT(row.autoDeduction)}
                           </TableCell>
                           <TableCell className="text-right">
                             {paid ? (
-                              <span className="font-mono text-sm">
+                              <span className="tabular-nums text-sm">
                                 {formatBDT(paid.bonus)}
                               </span>
                             ) : (
@@ -525,14 +525,14 @@ export function SalaryView({ sheet, shop, isOwner }: SalaryViewProps) {
                                     e.target.value,
                                   )
                                 }
-                                className="h-8 text-right font-mono text-xs"
+                                className="h-8 text-right tabular-nums text-xs"
                                 disabled={isPending}
                               />
                             )}
                           </TableCell>
                           <TableCell className="text-right">
                             {paid ? (
-                              <span className="font-mono text-sm">
+                              <span className="tabular-nums text-sm">
                                 {formatBDT(paid.deduction)}
                               </span>
                             ) : (
@@ -549,14 +549,14 @@ export function SalaryView({ sheet, shop, isOwner }: SalaryViewProps) {
                                     e.target.value,
                                   )
                                 }
-                                className="h-8 text-right font-mono text-xs"
+                                className="h-8 text-right tabular-nums text-xs"
                                 disabled={isPending}
                               />
                             )}
                           </TableCell>
                           <TableCell className="text-right">
                             {paid ? (
-                              <span className="font-mono text-sm">
+                              <span className="tabular-nums text-sm">
                                 {formatBDT(paid.advanceAdjusted)}
                               </span>
                             ) : (
@@ -579,7 +579,7 @@ export function SalaryView({ sheet, shop, isOwner }: SalaryViewProps) {
                                     isPending ||
                                     toDec(row.outstandingAdvance).lte(0)
                                   }
-                                  className="h-8 text-right font-mono text-xs"
+                                  className="h-8 text-right tabular-nums text-xs"
                                 />
                                 <p className="text-[10px] text-muted-foreground">
                                   বকেয়া: {formatBDT(row.outstandingAdvance)}
@@ -590,8 +590,8 @@ export function SalaryView({ sheet, shop, isOwner }: SalaryViewProps) {
                           <TableCell
                             className={
                               net.lt(0)
-                                ? "text-right font-mono text-sm font-bold text-destructive whitespace-nowrap"
-                                : "text-right font-mono text-sm font-bold whitespace-nowrap"
+                                ? "text-right tabular-nums text-sm font-bold text-destructive whitespace-nowrap"
+                                : "text-right tabular-nums text-sm font-bold whitespace-nowrap"
                             }
                           >
                             {formatBDT(net)}

@@ -121,7 +121,7 @@ export function EmployeeDetailView({
           <Card>
             <CardHeader className="pb-2">
               <CardDescription>মাসিক মূল বেতন</CardDescription>
-              <CardTitle className="font-mono text-2xl">
+              <CardTitle className="tabular-nums text-2xl">
                 {formatBDT(employee.monthlySalary)}
               </CardTitle>
             </CardHeader>
@@ -129,7 +129,7 @@ export function EmployeeDetailView({
           <Card>
             <CardHeader className="pb-2">
               <CardDescription>বর্তমান বকেয়া অগ্রিম</CardDescription>
-              <CardTitle className="font-mono text-2xl text-amber-700 dark:text-amber-400">
+              <CardTitle className="tabular-nums text-2xl text-amber-700 dark:text-amber-400">
                 {formatBDT(employee.outstandingAdvance)}
               </CardTitle>
             </CardHeader>
@@ -198,13 +198,13 @@ export function EmployeeDetailView({
                         <TableCell className="text-sm">
                           {adv.accountName}
                         </TableCell>
-                        <TableCell className="text-right font-mono text-sm">
+                        <TableCell className="text-right tabular-nums text-sm">
                           {formatBDT(adv.amount)}
                         </TableCell>
-                        <TableCell className="text-right font-mono text-sm text-muted-foreground">
+                        <TableCell className="text-right tabular-nums text-sm text-muted-foreground">
                           {formatBDT(adv.settledAmount)}
                         </TableCell>
-                        <TableCell className="text-right font-mono text-sm font-semibold">
+                        <TableCell className="text-right tabular-nums text-sm font-semibold">
                           {formatBDT(adv.remainingAmount)}
                         </TableCell>
                         <TableCell>
@@ -263,19 +263,19 @@ export function EmployeeDetailView({
                             {formatDateBn(sal.paidAt)} • {sal.accountName}
                           </p>
                         </TableCell>
-                        <TableCell className="text-right font-mono text-sm">
+                        <TableCell className="text-right tabular-nums text-sm">
                           {formatBDT(sal.basic)}
                         </TableCell>
-                        <TableCell className="text-right font-mono text-sm">
+                        <TableCell className="text-right tabular-nums text-sm">
                           {formatBDT(sal.bonus)}
                         </TableCell>
-                        <TableCell className="text-right font-mono text-sm">
+                        <TableCell className="text-right tabular-nums text-sm">
                           {formatBDT(sal.deduction)}
                         </TableCell>
-                        <TableCell className="text-right font-mono text-sm">
+                        <TableCell className="text-right tabular-nums text-sm">
                           {formatBDT(sal.advanceAdjusted)}
                         </TableCell>
-                        <TableCell className="text-right font-mono text-sm font-bold">
+                        <TableCell className="text-right tabular-nums text-sm font-bold">
                           {formatBDT(sal.netPaid)}
                         </TableCell>
                         <TableCell>

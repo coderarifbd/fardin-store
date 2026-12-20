@@ -58,7 +58,7 @@ async function StockHistoryContent({ params }: StockHistoryPageProps) {
               {history.nameBn || history.name} — স্টক হিস্টরি
             </h1>
             <p className="text-sm text-muted-foreground">
-              SKU: <span className="font-mono">{history.sku}</span>
+              SKU: <span className="tabular-nums">{history.sku}</span>
               {history.nameBn ? ` • ${history.name}` : ""}
             </p>
           </div>
@@ -89,7 +89,7 @@ async function StockHistoryContent({ params }: StockHistoryPageProps) {
           <Card>
             <CardHeader className="pb-2">
               <CardDescription>গড় ক্রয়মূল্য</CardDescription>
-              <CardTitle className="font-mono text-xl">
+              <CardTitle className="tabular-nums text-xl">
                 {history.avgCost ? formatBDT(history.avgCost) : "—"}
               </CardTitle>
             </CardHeader>
@@ -103,7 +103,7 @@ async function StockHistoryContent({ params }: StockHistoryPageProps) {
           <Card>
             <CardHeader className="pb-2">
               <CardDescription>মোট স্টক মূল্য</CardDescription>
-              <CardTitle className="font-mono text-xl">
+              <CardTitle className="tabular-nums text-xl">
                 {history.stockValue ? formatBDT(history.stockValue) : "—"}
               </CardTitle>
             </CardHeader>
@@ -171,8 +171,8 @@ async function StockHistoryContent({ params }: StockHistoryPageProps) {
                         <div
                           className={
                             m.isPositive
-                              ? "font-mono text-sm font-semibold text-emerald-700 dark:text-emerald-400"
-                              : "font-mono text-sm font-semibold text-destructive"
+                              ? "tabular-nums text-sm font-semibold text-emerald-700 dark:text-emerald-400"
+                              : "tabular-nums text-sm font-semibold text-destructive"
                           }
                         >
                           {m.isPositive ? "+" : ""}
@@ -186,13 +186,13 @@ async function StockHistoryContent({ params }: StockHistoryPageProps) {
                         <div className="font-medium text-sm">
                           {m.balanceDisplay}
                         </div>
-                        <div className="font-mono text-[11px] text-muted-foreground">
+                        <div className="tabular-nums text-[11px] text-muted-foreground">
                           {toBanglaDigits(m.balanceAfter)}{" "}
                           {history.baseUnitNameBn}
                         </div>
                       </TableCell>
                       {canSeeCost && (
-                        <TableCell className="text-right font-mono text-xs whitespace-nowrap">
+                        <TableCell className="text-right tabular-nums text-xs whitespace-nowrap">
                           <div>
                             {m.costPerBase ? formatBDT(m.costPerBase) : "—"}
                           </div>
@@ -207,7 +207,7 @@ async function StockHistoryContent({ params }: StockHistoryPageProps) {
                         {m.refHref && m.refLabel ? (
                           <Link
                             href={m.refHref}
-                            className="inline-flex items-center gap-1 font-mono text-primary hover:underline"
+                            className="inline-flex items-center gap-1 tabular-nums text-primary hover:underline"
                           >
                             {m.refLabel}
                             <ExternalLink className="size-3" />

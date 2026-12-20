@@ -131,10 +131,10 @@ export function DuesView({ data }: DuesViewProps) {
                     {row.name}
                   </Link>
                 </TableCell>
-                <TableCell className="font-mono text-xs sm:text-sm">
+                <TableCell className="tabular-nums text-xs sm:text-sm">
                   {row.phone ?? "—"}
                 </TableCell>
-                <TableCell className="text-right font-mono font-semibold text-destructive whitespace-nowrap">
+                <TableCell className="text-right tabular-nums font-semibold text-destructive whitespace-nowrap">
                   {formatBDT(row.balance)}
                 </TableCell>
                 <TableCell className="whitespace-nowrap text-xs sm:text-sm">
@@ -195,7 +195,7 @@ export function DuesView({ data }: DuesViewProps) {
               কাস্টমারের কাছে মোট পাওনা (
               {toBanglaDigits(String(data.customers.length))} জন)
             </CardDescription>
-            <CardTitle className="font-mono text-2xl text-emerald-700 dark:text-emerald-400">
+            <CardTitle className="tabular-nums text-2xl text-emerald-700 dark:text-emerald-400">
               {formatBDT(data.totalReceivable)}
             </CardTitle>
           </CardHeader>
@@ -206,7 +206,7 @@ export function DuesView({ data }: DuesViewProps) {
               সাপ্লায়ারকে মোট দেনা (
               {toBanglaDigits(String(data.suppliers.length))} জন)
             </CardDescription>
-            <CardTitle className="font-mono text-2xl text-destructive">
+            <CardTitle className="tabular-nums text-2xl text-destructive">
               {formatBDT(data.totalPayable)}
             </CardTitle>
           </CardHeader>
@@ -214,7 +214,7 @@ export function DuesView({ data }: DuesViewProps) {
         <Card>
           <CardHeader className="pb-2">
             <CardDescription>নিট পাওনা − দেনা</CardDescription>
-            <CardTitle className="font-mono text-2xl">
+            <CardTitle className="tabular-nums text-2xl">
               {formatBDT(data.netPosition)}
             </CardTitle>
           </CardHeader>

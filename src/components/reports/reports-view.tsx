@@ -109,7 +109,7 @@ function PnLStatementTable({ pnl }: { pnl: ProfitAndLossReport }) {
             <td className="border border-black px-3 py-1.5">
               মোট বিক্রয় (Gross Sales)
             </td>
-            <td className="border border-black px-3 py-1.5 text-right font-mono">
+            <td className="border border-black px-3 py-1.5 text-right tabular-nums">
               {formatBDTBn(pnl.grossSales)}
             </td>
           </tr>
@@ -117,7 +117,7 @@ function PnLStatementTable({ pnl }: { pnl: ProfitAndLossReport }) {
             <td className="border border-black px-3 py-1.5">
               বাদ: বিক্রয় ফেরত (Sale Returns)
             </td>
-            <td className="border border-black px-3 py-1.5 text-right font-mono">
+            <td className="border border-black px-3 py-1.5 text-right tabular-nums">
               −{formatBDTBn(pnl.saleReturns)}
             </td>
           </tr>
@@ -125,7 +125,7 @@ function PnLStatementTable({ pnl }: { pnl: ProfitAndLossReport }) {
             <td className="border border-black px-3 py-1.5">
               নিট বিক্রয় (Net Sales)
             </td>
-            <td className="border border-black px-3 py-1.5 text-right font-mono">
+            <td className="border border-black px-3 py-1.5 text-right tabular-nums">
               {formatBDTBn(pnl.netSales)}
             </td>
           </tr>
@@ -133,7 +133,7 @@ function PnLStatementTable({ pnl }: { pnl: ProfitAndLossReport }) {
             <td className="border border-black px-3 py-1.5">
               বাদ: বিক্রিত পণ্যের ক্রয়মূল্য (COGS)
             </td>
-            <td className="border border-black px-3 py-1.5 text-right font-mono">
+            <td className="border border-black px-3 py-1.5 text-right tabular-nums">
               −{formatBDTBn(pnl.cogs)}
             </td>
           </tr>
@@ -142,7 +142,7 @@ function PnLStatementTable({ pnl }: { pnl: ProfitAndLossReport }) {
               মোট লাভ (Gross Profit • মার্জিন:{" "}
               {toBanglaDigits(pnl.grossMarginPct)}%)
             </td>
-            <td className="border border-black px-3 py-1.5 text-right font-mono">
+            <td className="border border-black px-3 py-1.5 text-right tabular-nums">
               {formatBDTBn(pnl.grossProfit)}
             </td>
           </tr>
@@ -150,7 +150,7 @@ function PnLStatementTable({ pnl }: { pnl: ProfitAndLossReport }) {
             <td className="border border-black px-3 py-1.5">
               বাদ: পরিচালন খরচ (Operating Expenses)
             </td>
-            <td className="border border-black px-3 py-1.5 text-right font-mono">
+            <td className="border border-black px-3 py-1.5 text-right tabular-nums">
               −{formatBDTBn(pnl.operatingExpenses)}
             </td>
           </tr>
@@ -158,7 +158,7 @@ function PnLStatementTable({ pnl }: { pnl: ProfitAndLossReport }) {
             <td className="border border-black px-3 py-1.5">
               বাদ: কর্মচারী বেতন (Salary Expense)
             </td>
-            <td className="border border-black px-3 py-1.5 text-right font-mono">
+            <td className="border border-black px-3 py-1.5 text-right tabular-nums">
               −{formatBDTBn(pnl.salaryExpense)}
             </td>
           </tr>
@@ -166,7 +166,7 @@ function PnLStatementTable({ pnl }: { pnl: ProfitAndLossReport }) {
             <td className="border border-black px-3 py-1.5">
               বাদ: নষ্ট/হারানো পণ্যের ক্ষতি (Stock Loss)
             </td>
-            <td className="border border-black px-3 py-1.5 text-right font-mono">
+            <td className="border border-black px-3 py-1.5 text-right tabular-nums">
               −{formatBDTBn(pnl.stockLoss)}
             </td>
           </tr>
@@ -176,7 +176,7 @@ function PnLStatementTable({ pnl }: { pnl: ProfitAndLossReport }) {
             </td>
             <td
               className={cn(
-                "border border-black px-3 py-2 text-right font-mono",
+                "border border-black px-3 py-2 text-right tabular-nums",
                 netProfitDec.lt(0)
                   ? "text-destructive print:text-black"
                   : "text-emerald-700 print:text-black",
@@ -325,7 +325,7 @@ export function ReportsView({ payload, shop }: ReportsViewProps) {
                     max="2100"
                     value={yearInput}
                     onChange={(e) => setYearInput(e.target.value)}
-                    className="w-28 font-mono"
+                    className="w-28 tabular-nums"
                   />
                   <Button
                     type="button"
@@ -425,26 +425,26 @@ export function ReportsView({ payload, shop }: ReportsViewProps) {
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                   <div className="border border-black p-2">
                     <p className="text-[11px]">মোট মেমো</p>
-                    <p className="font-mono text-base font-bold">
+                    <p className="tabular-nums text-base font-bold">
                       {toBanglaDigits(String(payload.dayClosing.salesCount))} টি
                     </p>
                   </div>
                   <div className="border border-black p-2">
                     <p className="text-[11px]">মোট বিক্রয়</p>
-                    <p className="font-mono text-base font-bold">
+                    <p className="tabular-nums text-base font-bold">
                       {formatBDTBn(payload.dayClosing.salesTotal)}
                     </p>
                   </div>
                   <div className="border border-black p-2">
                     <p className="text-[11px]">নগদ / বাকি বিক্রয়</p>
-                    <p className="font-mono text-xs font-semibold">
+                    <p className="tabular-nums text-xs font-semibold">
                       {formatBDTBn(payload.dayClosing.cashSales)} /{" "}
                       {formatBDTBn(payload.dayClosing.dueSales)}
                     </p>
                   </div>
                   <div className="border border-black p-2">
                     <p className="text-[11px]">ক্যাশ ড্রয়ারে প্রত্যাশিত নগদ</p>
-                    <p className="font-mono text-base font-bold">
+                    <p className="tabular-nums text-base font-bold">
                       {formatBDTBn(payload.dayClosing.expectedCashInDrawer)}
                     </p>
                   </div>
@@ -454,23 +454,23 @@ export function ReportsView({ payload, shop }: ReportsViewProps) {
                   <tbody>
                     <tr>
                       <td className="border border-black px-2 py-1">বাকি আদায়</td>
-                      <td className="border border-black px-2 py-1 text-right font-mono">
+                      <td className="border border-black px-2 py-1 text-right tabular-nums">
                         {formatBDTBn(payload.dayClosing.dueCollected)}
                       </td>
                       <td className="border border-black px-2 py-1">নগদ রিফান্ড</td>
-                      <td className="border border-black px-2 py-1 text-right font-mono">
+                      <td className="border border-black px-2 py-1 text-right tabular-nums">
                         {formatBDTBn(payload.dayClosing.refunds)}
                       </td>
                     </tr>
                     <tr>
                       <td className="border border-black px-2 py-1">দৈনিক খরচ</td>
-                      <td className="border border-black px-2 py-1 text-right font-mono">
+                      <td className="border border-black px-2 py-1 text-right tabular-nums">
                         {formatBDTBn(payload.dayClosing.expenses)}
                       </td>
                       <td className="border border-black px-2 py-1">
                         বেতন / অগ্রিম প্রদান
                       </td>
-                      <td className="border border-black px-2 py-1 text-right font-mono">
+                      <td className="border border-black px-2 py-1 text-right tabular-nums">
                         {formatBDTBn(payload.dayClosing.salaryPaid)} /{" "}
                         {formatBDTBn(payload.dayClosing.advancePaid)}
                       </td>
@@ -481,7 +481,7 @@ export function ReportsView({ payload, shop }: ReportsViewProps) {
                       </td>
                       <td
                         colSpan={3}
-                        className="border border-black px-2 py-1 text-right font-mono"
+                        className="border border-black px-2 py-1 text-right tabular-nums"
                       >
                         {formatBDTBn(payload.dayClosing.supplierPayments)}
                       </td>
@@ -527,7 +527,7 @@ export function ReportsView({ payload, shop }: ReportsViewProps) {
                       <tbody>
                         {payload.dayClosing.memos.map((m) => (
                           <tr key={m.id}>
-                            <td className="border border-black px-2 py-1 font-mono">
+                            <td className="border border-black px-2 py-1 tabular-nums">
                               <Link
                                 href={`/sales/${m.id}`}
                                 className="hover:underline print:no-underline"
@@ -541,13 +541,13 @@ export function ReportsView({ payload, shop }: ReportsViewProps) {
                             <td className="border border-black px-2 py-1">
                               {m.cashierName}
                             </td>
-                            <td className="border border-black px-2 py-1 text-right font-mono">
+                            <td className="border border-black px-2 py-1 text-right tabular-nums">
                               {formatBDTBn(m.total)}
                             </td>
-                            <td className="border border-black px-2 py-1 text-right font-mono">
+                            <td className="border border-black px-2 py-1 text-right tabular-nums">
                               {formatBDTBn(m.paid)}
                             </td>
-                            <td className="border border-black px-2 py-1 text-right font-mono">
+                            <td className="border border-black px-2 py-1 text-right tabular-nums">
                               {formatBDTBn(m.due)}
                             </td>
                           </tr>
@@ -595,13 +595,13 @@ export function ReportsView({ payload, shop }: ReportsViewProps) {
                             <td className="border border-black px-2 py-1">
                               {e.categoryName}
                             </td>
-                            <td className="border border-black px-2 py-1 text-right font-mono">
+                            <td className="border border-black px-2 py-1 text-right tabular-nums">
                               {toBanglaDigits(String(e.count))}
                             </td>
-                            <td className="border border-black px-2 py-1 text-right font-mono">
+                            <td className="border border-black px-2 py-1 text-right tabular-nums">
                               {formatBDTBn(e.amount)}
                             </td>
-                            <td className="border border-black px-2 py-1 text-right font-mono">
+                            <td className="border border-black px-2 py-1 text-right tabular-nums">
                               {toBanglaDigits(e.sharePct)}%
                             </td>
                           </tr>
@@ -646,16 +646,16 @@ export function ReportsView({ payload, shop }: ReportsViewProps) {
                                 ? formatYearMonthBn(pt.key)
                                 : formatDateBn(pt.key)}
                             </td>
-                            <td className="border border-black px-2 py-1 text-right font-mono">
+                            <td className="border border-black px-2 py-1 text-right tabular-nums">
                               {formatBDTBn(pt.netSalesStr)}
                             </td>
-                            <td className="border border-black px-2 py-1 text-right font-mono">
+                            <td className="border border-black px-2 py-1 text-right tabular-nums">
                               {formatBDTBn(pt.grossProfitStr)}
                             </td>
-                            <td className="border border-black px-2 py-1 text-right font-mono">
+                            <td className="border border-black px-2 py-1 text-right tabular-nums">
                               {formatBDTBn(pt.expensesStr)}
                             </td>
-                            <td className="border border-black px-2 py-1 text-right font-mono font-semibold">
+                            <td className="border border-black px-2 py-1 text-right tabular-nums font-semibold">
                               {formatBDTBn(pt.netProfitStr)}
                             </td>
                           </tr>
@@ -710,21 +710,21 @@ export function ReportsView({ payload, shop }: ReportsViewProps) {
                           <div className="font-medium">
                             {r.productNameBn || r.productName}
                           </div>
-                          <div className="font-mono text-[10px]">{r.sku}</div>
+                          <div className="tabular-nums text-[10px]">{r.sku}</div>
                         </td>
                         <td className="border border-black px-2 py-1 text-right whitespace-nowrap">
                           {r.qtyDisplay}
                         </td>
-                        <td className="border border-black px-2 py-1 text-right font-mono">
+                        <td className="border border-black px-2 py-1 text-right tabular-nums">
                           {formatBDTBn(r.netSales)}
                         </td>
-                        <td className="border border-black px-2 py-1 text-right font-mono">
+                        <td className="border border-black px-2 py-1 text-right tabular-nums">
                           {formatBDTBn(r.cost)}
                         </td>
-                        <td className="border border-black px-2 py-1 text-right font-mono font-semibold">
+                        <td className="border border-black px-2 py-1 text-right tabular-nums font-semibold">
                           {formatBDTBn(r.profit)}
                         </td>
-                        <td className="border border-black px-2 py-1 text-right font-mono">
+                        <td className="border border-black px-2 py-1 text-right tabular-nums">
                           {toBanglaDigits(r.marginPct)}%
                         </td>
                       </tr>
@@ -782,19 +782,19 @@ export function ReportsView({ payload, shop }: ReportsViewProps) {
                             </div>
                           )}
                         </td>
-                        <td className="border border-black px-2 py-1 text-right font-mono">
+                        <td className="border border-black px-2 py-1 text-right tabular-nums">
                           {toBanglaDigits(String(r.invoiceCount))}
                         </td>
-                        <td className="border border-black px-2 py-1 text-right font-mono">
+                        <td className="border border-black px-2 py-1 text-right tabular-nums">
                           {formatBDTBn(r.netSales)}
                         </td>
-                        <td className="border border-black px-2 py-1 text-right font-mono">
+                        <td className="border border-black px-2 py-1 text-right tabular-nums">
                           {formatBDTBn(r.paid)}
                         </td>
-                        <td className="border border-black px-2 py-1 text-right font-mono">
+                        <td className="border border-black px-2 py-1 text-right tabular-nums">
                           {formatBDTBn(r.due)}
                         </td>
-                        <td className="border border-black px-2 py-1 text-right font-mono font-semibold">
+                        <td className="border border-black px-2 py-1 text-right tabular-nums font-semibold">
                           {formatBDTBn(r.profit)}
                         </td>
                       </tr>
@@ -847,19 +847,19 @@ export function ReportsView({ payload, shop }: ReportsViewProps) {
                         <td className="border border-black px-2 py-1 font-medium">
                           {r.cashierName}
                         </td>
-                        <td className="border border-black px-2 py-1 text-right font-mono">
+                        <td className="border border-black px-2 py-1 text-right tabular-nums">
                           {toBanglaDigits(String(r.invoiceCount))}
                         </td>
-                        <td className="border border-black px-2 py-1 text-right font-mono">
+                        <td className="border border-black px-2 py-1 text-right tabular-nums">
                           {formatBDTBn(r.grossSales)}
                         </td>
-                        <td className="border border-black px-2 py-1 text-right font-mono">
+                        <td className="border border-black px-2 py-1 text-right tabular-nums">
                           {formatBDTBn(r.returns)}
                         </td>
-                        <td className="border border-black px-2 py-1 text-right font-mono font-semibold">
+                        <td className="border border-black px-2 py-1 text-right tabular-nums font-semibold">
                           {formatBDTBn(r.netSales)}
                         </td>
-                        <td className="border border-black px-2 py-1 text-right font-mono">
+                        <td className="border border-black px-2 py-1 text-right tabular-nums">
                           {formatBDTBn(r.profit)}
                         </td>
                       </tr>
@@ -915,22 +915,22 @@ export function ReportsView({ payload, shop }: ReportsViewProps) {
                         <td className="border border-black px-2 py-1 font-medium">
                           {r.supplierName}
                         </td>
-                        <td className="border border-black px-2 py-1 text-right font-mono">
+                        <td className="border border-black px-2 py-1 text-right tabular-nums">
                           {toBanglaDigits(String(r.invoiceCount))}
                         </td>
-                        <td className="border border-black px-2 py-1 text-right font-mono">
+                        <td className="border border-black px-2 py-1 text-right tabular-nums">
                           {formatBDTBn(r.grossPurchases)}
                         </td>
-                        <td className="border border-black px-2 py-1 text-right font-mono">
+                        <td className="border border-black px-2 py-1 text-right tabular-nums">
                           {formatBDTBn(r.returns)}
                         </td>
-                        <td className="border border-black px-2 py-1 text-right font-mono font-semibold">
+                        <td className="border border-black px-2 py-1 text-right tabular-nums font-semibold">
                           {formatBDTBn(r.netPurchases)}
                         </td>
-                        <td className="border border-black px-2 py-1 text-right font-mono">
+                        <td className="border border-black px-2 py-1 text-right tabular-nums">
                           {formatBDTBn(r.paid)}
                         </td>
-                        <td className="border border-black px-2 py-1 text-right font-mono">
+                        <td className="border border-black px-2 py-1 text-right tabular-nums">
                           {formatBDTBn(r.due)}
                         </td>
                       </tr>
@@ -977,13 +977,13 @@ export function ReportsView({ payload, shop }: ReportsViewProps) {
                         <td className="border border-black px-2 py-1 font-medium">
                           {r.categoryName}
                         </td>
-                        <td className="border border-black px-2 py-1 text-right font-mono">
+                        <td className="border border-black px-2 py-1 text-right tabular-nums">
                           {toBanglaDigits(String(r.count))}
                         </td>
-                        <td className="border border-black px-2 py-1 text-right font-mono">
+                        <td className="border border-black px-2 py-1 text-right tabular-nums">
                           {formatBDTBn(r.amount)}
                         </td>
-                        <td className="border border-black px-2 py-1 text-right font-mono">
+                        <td className="border border-black px-2 py-1 text-right tabular-nums">
                           {toBanglaDigits(r.sharePct)}%
                         </td>
                       </tr>
@@ -995,10 +995,10 @@ export function ReportsView({ payload, shop }: ReportsViewProps) {
                     <td colSpan={2} className="border border-black px-2 py-1.5">
                       সর্বমোট খরচ
                     </td>
-                    <td className="border border-black px-2 py-1.5 text-right font-mono">
+                    <td className="border border-black px-2 py-1.5 text-right tabular-nums">
                       {formatBDTBn(payload.expenses.total)}
                     </td>
-                    <td className="border border-black px-2 py-1.5 text-right font-mono">
+                    <td className="border border-black px-2 py-1.5 text-right tabular-nums">
                       ১০০%
                     </td>
                   </tr>
@@ -1037,7 +1037,7 @@ export function ReportsView({ payload, shop }: ReportsViewProps) {
                         <div className="font-medium">
                           {r.productNameBn || r.productName}
                         </div>
-                        <div className="font-mono text-[10px]">{r.sku}</div>
+                        <div className="tabular-nums text-[10px]">{r.sku}</div>
                       </td>
                       <td className="border border-black px-2 py-1">
                         {r.categoryName}
@@ -1045,10 +1045,10 @@ export function ReportsView({ payload, shop }: ReportsViewProps) {
                       <td className="border border-black px-2 py-1 text-right whitespace-nowrap">
                         {r.stockDisplay}
                       </td>
-                      <td className="border border-black px-2 py-1 text-right font-mono">
+                      <td className="border border-black px-2 py-1 text-right tabular-nums">
                         {formatBDTBn(r.avgCost)}
                       </td>
-                      <td className="border border-black px-2 py-1 text-right font-mono font-semibold">
+                      <td className="border border-black px-2 py-1 text-right tabular-nums font-semibold">
                         {formatBDTBn(r.stockValue)}
                       </td>
                     </tr>
@@ -1061,7 +1061,7 @@ export function ReportsView({ payload, shop }: ReportsViewProps) {
                       {toBanglaDigits(String(payload.stock.productCount))} টি
                       পণ্য)
                     </td>
-                    <td className="border border-black px-2 py-1.5 text-right font-mono">
+                    <td className="border border-black px-2 py-1.5 text-right tabular-nums">
                       {formatBDTBn(payload.stock.totalValue)}
                     </td>
                   </tr>
@@ -1076,19 +1076,19 @@ export function ReportsView({ payload, shop }: ReportsViewProps) {
               <div className="grid grid-cols-3 gap-2 text-center">
                 <div className="border border-black p-2">
                   <p className="text-[11px]">মোট পাওনা (কাস্টমার)</p>
-                  <p className="font-mono text-base font-bold">
+                  <p className="tabular-nums text-base font-bold">
                     {formatBDTBn(payload.dues.totalReceivable)}
                   </p>
                 </div>
                 <div className="border border-black p-2">
                   <p className="text-[11px]">মোট দেনা (সাপ্লায়ার)</p>
-                  <p className="font-mono text-base font-bold">
+                  <p className="tabular-nums text-base font-bold">
                     {formatBDTBn(payload.dues.totalPayable)}
                   </p>
                 </div>
                 <div className="border border-black p-2">
                   <p className="text-[11px]">নিট অবস্থান</p>
-                  <p className="font-mono text-base font-bold">
+                  <p className="tabular-nums text-base font-bold">
                     {formatBDTBn(payload.dues.netPosition)}
                   </p>
                 </div>
@@ -1135,7 +1135,7 @@ export function ReportsView({ payload, shop }: ReportsViewProps) {
                           <td className="border border-black px-2 py-1 font-medium">
                             {c.name}
                           </td>
-                          <td className="border border-black px-2 py-1 font-mono">
+                          <td className="border border-black px-2 py-1 tabular-nums">
                             {c.phone ? toBanglaDigits(c.phone) : "—"}
                           </td>
                           <td className="border border-black px-2 py-1">
@@ -1144,7 +1144,7 @@ export function ReportsView({ payload, shop }: ReportsViewProps) {
                           <td className="border border-black px-2 py-1">
                             {c.ageBucketLabelBn}
                           </td>
-                          <td className="border border-black px-2 py-1 text-right font-mono font-semibold">
+                          <td className="border border-black px-2 py-1 text-right tabular-nums font-semibold">
                             {formatBDTBn(c.balance)}
                           </td>
                         </tr>
@@ -1195,7 +1195,7 @@ export function ReportsView({ payload, shop }: ReportsViewProps) {
                           <td className="border border-black px-2 py-1 font-medium">
                             {s.name}
                           </td>
-                          <td className="border border-black px-2 py-1 font-mono">
+                          <td className="border border-black px-2 py-1 tabular-nums">
                             {s.phone ? toBanglaDigits(s.phone) : "—"}
                           </td>
                           <td className="border border-black px-2 py-1">
@@ -1204,7 +1204,7 @@ export function ReportsView({ payload, shop }: ReportsViewProps) {
                           <td className="border border-black px-2 py-1">
                             {s.ageBucketLabelBn}
                           </td>
-                          <td className="border border-black px-2 py-1 text-right font-mono font-semibold">
+                          <td className="border border-black px-2 py-1 text-right tabular-nums font-semibold">
                             {formatBDTBn(s.balance)}
                           </td>
                         </tr>
@@ -1268,16 +1268,16 @@ export function ReportsView({ payload, shop }: ReportsViewProps) {
                             </div>
                           )}
                         </td>
-                        <td className="border border-black px-2 py-1.5 text-right align-top font-mono">
+                        <td className="border border-black px-2 py-1.5 text-right align-top tabular-nums">
                           {formatBDTBn(a.openingBalance)}
                         </td>
-                        <td className="border border-black px-2 py-1.5 text-right align-top font-mono">
+                        <td className="border border-black px-2 py-1.5 text-right align-top tabular-nums">
                           {formatBDTBn(a.totalIn)}
                         </td>
-                        <td className="border border-black px-2 py-1.5 text-right align-top font-mono">
+                        <td className="border border-black px-2 py-1.5 text-right align-top tabular-nums">
                           {formatBDTBn(a.totalOut)}
                         </td>
-                        <td className="border border-black px-2 py-1.5 text-right align-top font-mono font-bold">
+                        <td className="border border-black px-2 py-1.5 text-right align-top tabular-nums font-bold">
                           {formatBDTBn(a.closingBalance)}
                         </td>
                       </tr>
@@ -1286,16 +1286,16 @@ export function ReportsView({ payload, shop }: ReportsViewProps) {
                   <tfoot>
                     <tr className="border-t-2 border-black font-bold">
                       <td className="border border-black px-2 py-1.5">সর্বমোট</td>
-                      <td className="border border-black px-2 py-1.5 text-right font-mono">
+                      <td className="border border-black px-2 py-1.5 text-right tabular-nums">
                         {formatBDTBn(payload.cashFlow.totalOpening)}
                       </td>
-                      <td className="border border-black px-2 py-1.5 text-right font-mono">
+                      <td className="border border-black px-2 py-1.5 text-right tabular-nums">
                         {formatBDTBn(payload.cashFlow.totalIn)}
                       </td>
-                      <td className="border border-black px-2 py-1.5 text-right font-mono">
+                      <td className="border border-black px-2 py-1.5 text-right tabular-nums">
                         {formatBDTBn(payload.cashFlow.totalOut)}
                       </td>
-                      <td className="border border-black px-2 py-1.5 text-right font-mono">
+                      <td className="border border-black px-2 py-1.5 text-right tabular-nums">
                         {formatBDTBn(payload.cashFlow.totalClosing)}
                       </td>
                     </tr>

@@ -43,7 +43,7 @@ export function SaleReturnSlip({
           <div className="space-y-0.5 border-b border-dashed border-black py-1.5 text-[10px]">
             <div className="flex justify-between gap-2">
               <span>মূল মেমো:</span>
-              <span className="font-mono font-semibold">
+              <span className="tabular-nums font-semibold">
                 {returnSlip.saleInvoiceNo}
               </span>
             </div>
@@ -137,7 +137,7 @@ export function SaleReturnSlip({
             )}
           </div>
           <div className="space-y-0.5 sm:text-right">
-            <p className="font-mono font-semibold">
+            <p className="tabular-nums font-semibold">
               মূল মেমো নং: {returnSlip.saleInvoiceNo}
             </p>
             <p>

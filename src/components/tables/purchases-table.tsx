@@ -147,7 +147,7 @@ export function PurchasesTable({
           <div>
             <Link
               href={`/purchases/${row.original.id}`}
-              className="font-mono text-xs font-medium hover:underline sm:text-sm"
+              className="tabular-nums text-xs font-medium hover:underline sm:text-sm"
             >
               {row.original.invoiceNo}
             </Link>
@@ -175,7 +175,7 @@ export function PurchasesTable({
         id: "total",
         header: () => <span className="block text-right">মোট</span>,
         cell: ({ row }) => (
-          <span className="block text-right font-mono text-xs sm:text-sm">
+          <span className="block text-right tabular-nums text-xs sm:text-sm">
             {formatBDT(row.original.total)}
           </span>
         ),
@@ -184,7 +184,7 @@ export function PurchasesTable({
         id: "paid",
         header: () => <span className="block text-right">পরিশোধ</span>,
         cell: ({ row }) => (
-          <span className="block text-right font-mono text-xs sm:text-sm">
+          <span className="block text-right tabular-nums text-xs sm:text-sm">
             {formatBDT(row.original.paid)}
           </span>
         ),
@@ -198,8 +198,8 @@ export function PurchasesTable({
             <span
               className={
                 dueDec.gt(0) && row.original.status !== "CANCELLED"
-                  ? "block text-right font-mono text-xs font-semibold text-destructive sm:text-sm"
-                  : "block text-right font-mono text-xs sm:text-sm"
+                  ? "block text-right tabular-nums text-xs font-semibold text-destructive sm:text-sm"
+                  : "block text-right tabular-nums text-xs sm:text-sm"
               }
             >
               {formatBDT(dueDec)}
@@ -421,17 +421,17 @@ export function PurchasesTable({
                       মোট
                       {initialFilters.status === "ALL" ? " (বাতিল বাদে)" : ""}
                     </TableCell>
-                    <TableCell className="text-right font-mono font-bold">
+                    <TableCell className="text-right tabular-nums font-bold">
                       {formatBDT(sumTotal)}
                     </TableCell>
-                    <TableCell className="text-right font-mono font-bold">
+                    <TableCell className="text-right tabular-nums font-bold">
                       {formatBDT(sumPaid)}
                     </TableCell>
                     <TableCell
                       className={
                         sumDueDec.gt(0)
-                          ? "text-right font-mono font-bold text-destructive"
-                          : "text-right font-mono font-bold"
+                          ? "text-right tabular-nums font-bold text-destructive"
+                          : "text-right tabular-nums font-bold"
                       }
                     >
                       {formatBDT(sumDueDec)}

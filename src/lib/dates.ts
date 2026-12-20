@@ -89,6 +89,32 @@ export function fiscalYearRange(
   };
 }
 
+const BANGLA_MONTHS_SHORT = [
+  "জানু",
+  "ফেব্রু",
+  "মার্চ",
+  "এপ্রি",
+  "মে",
+  "জুন",
+  "জুলা",
+  "আগ",
+  "সেপ্টে",
+  "অক্টো",
+  "নভে",
+  "ডিসে",
+] as const;
+
+export function formatShortDateBn(date: Date | string): string {
+  const d =
+    typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date)
+      ? fromZonedTime(`${date}T12:00:00.000`, DHAKA_TZ)
+      : new Date(date);
+
+  const day = Number(formatInTimeZone(d, DHAKA_TZ, "d"));
+  const monthIdx = Number(formatInTimeZone(d, DHAKA_TZ, "M")) - 1;
+  return `${toBanglaDigits(String(day))} ${BANGLA_MONTHS_SHORT[monthIdx]}`;
+}
+
 export function formatDateBn(
   date: Date | string,
   options?: { withTime?: boolean },

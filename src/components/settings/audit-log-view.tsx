@@ -122,7 +122,7 @@ function AuditDiffPanel({
                     : "border-b"
                 }
               >
-                <td className="px-3 py-1.5 font-mono font-medium">{k}</td>
+                <td className="px-3 py-1.5 tabular-nums font-medium">{k}</td>
                 <td className="max-w-xs px-3 py-1.5 break-all text-muted-foreground">
                   {bStr}
                 </td>
@@ -387,7 +387,7 @@ export function AuditLogView({ result, options, filters }: AuditLogViewProps) {
                                   ? "destructive"
                                   : "secondary"
                               }
-                              className="font-mono text-[11px]"
+                              className="tabular-nums text-[11px]"
                             >
                               {row.action}
                             </Badge>
@@ -395,7 +395,7 @@ export function AuditLogView({ result, options, filters }: AuditLogViewProps) {
                           <TableCell className="font-medium">
                             {row.entity}
                           </TableCell>
-                          <TableCell className="font-mono text-xs text-muted-foreground">
+                          <TableCell className="tabular-nums text-xs text-muted-foreground">
                             {row.entityId.slice(0, 14)}
                           </TableCell>
                         </TableRow>

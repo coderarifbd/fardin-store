@@ -229,19 +229,19 @@ export function PartyPaymentDialog({
               <div className="space-y-1.5 rounded-lg border bg-muted/30 p-3 text-sm">
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">পূর্বের বাকি</span>
-                  <span className="font-mono">
+                  <span className="tabular-nums">
                     {formatBDT(completedReceipt.previousDue)}
                   </span>
                 </div>
                 <div className="flex justify-between font-bold">
                   <span>{isCustomer ? "আদায়" : "পরিশোধ"}</span>
-                  <span className="font-mono text-emerald-700 dark:text-emerald-400">
+                  <span className="tabular-nums text-emerald-700 dark:text-emerald-400">
                     {formatBDT(completedReceipt.amount)}
                   </span>
                 </div>
                 <div className="flex justify-between border-t pt-1 font-semibold">
                   <span>অবশিষ্ট বাকি</span>
-                  <span className="font-mono">
+                  <span className="tabular-nums">
                     {formatBDT(completedReceipt.remainingDue)}
                   </span>
                 </div>
@@ -316,7 +316,7 @@ export function PartyPaymentDialog({
                         max={context.currentBalance}
                         value={amount}
                         onChange={(e) => setAmount(e.target.value)}
-                        className="font-mono"
+                        className="tabular-nums"
                         required
                         disabled={isPending}
                       />

@@ -119,7 +119,7 @@ export function PurchaseView({ purchase, shop }: PurchaseViewProps) {
           </LinkButton>
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="font-mono text-2xl font-bold tracking-tight">
+              <h1 className="tabular-nums text-2xl font-bold tracking-tight">
                 {purchase.invoiceNo}
               </h1>
               <Badge
@@ -234,7 +234,7 @@ export function PurchaseView({ purchase, shop }: PurchaseViewProps) {
               )}
             </div>
             <div className="space-y-0.5 sm:text-right">
-              <p className="font-mono font-semibold">
+              <p className="tabular-nums font-semibold">
                 ইনভয়েস: {purchase.invoiceNo}
               </p>
               {purchase.supplierMemoNo && (
@@ -376,7 +376,7 @@ export function PurchaseView({ purchase, shop }: PurchaseViewProps) {
                 <div>
                   <p className="text-sm font-semibold">
                     {formatDateBn(ret.date, { withTime: true })} • মোট ফেরত:{" "}
-                    <span className="font-mono text-destructive">
+                    <span className="tabular-nums text-destructive">
                       {formatBDT(ret.total)}
                     </span>
                   </p>
@@ -392,7 +392,7 @@ export function PurchaseView({ purchase, shop }: PurchaseViewProps) {
                       className="flex items-center justify-between gap-2 px-3 py-1.5"
                     >
                       <span>{ri.productNameBn || ri.productName}</span>
-                      <span className="font-mono text-muted-foreground">
+                      <span className="tabular-nums text-muted-foreground">
                         {toBanglaDigits(ri.qty)} {ri.unitNameBn} —{" "}
                         <strong className="text-foreground">
                           {formatBDT(ri.amount)}

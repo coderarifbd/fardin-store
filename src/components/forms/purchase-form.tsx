@@ -442,7 +442,7 @@ export function PurchaseForm({
               <h1 className="text-2xl font-bold tracking-tight">
                 {mode === "edit" ? "খসড়া ক্রয় সম্পাদনা" : "নতুন ক্রয়"}
               </h1>
-              <Badge variant="outline" className="font-mono text-xs">
+              <Badge variant="outline" className="tabular-nums text-xs">
                 {draft ? draft.invoiceNo : "অটো: PUR-YYYYMM-XXXX"}
               </Badge>
             </div>
@@ -742,7 +742,7 @@ export function PurchaseForm({
                           />
                         </TableCell>
 
-                        <TableCell className="text-right font-mono text-sm font-medium">
+                        <TableCell className="text-right tabular-nums text-sm font-medium">
                           {formatBDT(lineTotal)}
                         </TableCell>
 
@@ -854,7 +854,7 @@ export function PurchaseForm({
           <CardContent className="space-y-3 text-sm">
             <div className="flex items-center justify-between">
               <span className="text-muted-foreground">সাবটোটাল</span>
-              <span className="font-mono font-medium">
+              <span className="tabular-nums font-medium">
                 {formatBDT(subtotalDec)}
               </span>
             </div>
@@ -870,7 +870,7 @@ export function PurchaseForm({
                 onChange={(e) => setDiscount(e.target.value)}
                 placeholder="0.00"
                 disabled={isPending}
-                className="h-8 w-36 text-right font-mono"
+                className="h-8 w-36 text-right tabular-nums"
               />
             </div>
 
@@ -885,25 +885,25 @@ export function PurchaseForm({
                 onChange={(e) => setTransportCost(e.target.value)}
                 placeholder="0.00"
                 disabled={isPending}
-                className="h-8 w-36 text-right font-mono"
+                className="h-8 w-36 text-right tabular-nums"
               />
             </div>
 
             <div className="flex items-center justify-between border-t pt-2 text-base font-bold">
               <span>সর্বমোট (Grand Total)</span>
-              <span className="font-mono">{formatBDT(totalDec)}</span>
+              <span className="tabular-nums">{formatBDT(totalDec)}</span>
             </div>
 
             <div className="flex items-center justify-between">
               <span className="text-muted-foreground">পরিশোধ</span>
-              <span className="font-mono font-medium">{formatBDT(paidDec)}</span>
+              <span className="tabular-nums font-medium">{formatBDT(paidDec)}</span>
             </div>
 
             <div className="flex items-center justify-between text-base font-semibold">
               <span>বাকি (Due)</span>
               <span
                 className={
-                  dueDec.gt(0) ? "font-mono text-destructive" : "font-mono"
+                  dueDec.gt(0) ? "tabular-nums text-destructive" : "tabular-nums"
                 }
               >
                 {formatBDT(dueDec)}

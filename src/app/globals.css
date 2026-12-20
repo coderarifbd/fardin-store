@@ -7,9 +7,10 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-hind-siliguri), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-geist-mono);
-  --font-heading: var(--font-hind-siliguri), ui-sans-serif, system-ui, sans-serif;
+  /* Inter covers Latin unicode-range only; all Bangla glyphs (including ৳ and ০-৯) render in Noto Sans Bengali */
+  --font-sans: var(--font-inter), var(--font-noto-sans-bengali), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-inter), var(--font-noto-sans-bengali), ui-sans-serif, system-ui, sans-serif;
+  --font-heading: var(--font-inter), var(--font-noto-sans-bengali), ui-sans-serif, system-ui, sans-serif;
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -59,13 +60,13 @@
   --primary-foreground: oklch(0.985 0 0);
   --secondary: oklch(0.97 0 0);
   --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
+  --muted: oklch(0.965 0 0);
+  --muted-foreground: oklch(0.45 0 0);
   --accent: oklch(0.97 0 0);
   --accent-foreground: oklch(0.205 0 0);
   --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
+  --border: oklch(0.91 0 0);
+  --input: oklch(0.91 0 0);
   --ring: oklch(0.708 0 0);
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
@@ -77,9 +78,9 @@
   --sidebar-foreground: oklch(0.145 0 0);
   --sidebar-primary: oklch(0.205 0 0);
   --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
+  --sidebar-accent: oklch(0.965 0 0);
   --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
+  --sidebar-border: oklch(0.91 0 0);
   --sidebar-ring: oklch(0.708 0 0);
 }
 
@@ -95,7 +96,7 @@
   --secondary: oklch(0.269 0 0);
   --secondary-foreground: oklch(0.985 0 0);
   --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
+  --muted-foreground: oklch(0.75 0 0);
   --accent: oklch(0.269 0 0);
   --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.704 0.191 22.216);
@@ -121,11 +122,17 @@
   * {
     @apply border-border outline-ring/50;
   }
-  body {
-    @apply bg-background text-foreground;
-  }
   html {
     @apply font-sans;
+  }
+  body {
+    @apply bg-background text-foreground;
+    line-height: 1.5;
+  }
+  table {
+    font-size: 14px;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
   }
 }
 
@@ -137,6 +144,8 @@
 
   html,
   body {
+    font-family: var(--font-sans) !important;
+    line-height: 1.5 !important;
     background: #ffffff !important;
     color: #000000 !important;
     margin: 0 !important;
@@ -147,6 +156,7 @@
 
   /* Strip grey backgrounds, gradients, and shadows from all layout wrappers and children */
   body * {
+    font-family: inherit !important;
     background-color: transparent !important;
     background-image: none !important;
     box-shadow: none !important;
@@ -182,6 +192,8 @@
 
   .print-document {
     display: block !important;
+    font-family: var(--font-sans) !important;
+    font-variant-numeric: tabular-nums !important;
     background: #ffffff !important;
     color: #000000 !important;
     border: 0 !important;

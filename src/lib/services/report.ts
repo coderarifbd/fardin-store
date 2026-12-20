@@ -29,7 +29,7 @@ import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import type { AccountType, TxnCategory } from "@/generated/prisma/client";
 import { TXN_CATEGORY_LABELS_BN } from "@/lib/account-labels";
 import { db } from "@/lib/db";
-import { dayRange, DHAKA_TZ, dhakaNow, monthRange } from "@/lib/dates";
+import { dayRange, DHAKA_TZ, dhakaNow, formatShortDateBn, monthRange } from "@/lib/dates";
 import { formatYearMonthBn } from "@/lib/employee-labels";
 import {
   add,
@@ -37,7 +37,6 @@ import {
   mul,
   round2,
   sub,
-  toBanglaDigits,
   toDec,
 } from "@/lib/money";
 import {
@@ -1271,7 +1270,7 @@ export async function getTrend(
     const label =
       groupBy === "month"
         ? formatYearMonthBn(k)
-        : toBanglaDigits(k.slice(8, 10));
+        : formatShortDateBn(k);
 
     return {
       key: k,

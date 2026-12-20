@@ -336,7 +336,7 @@ export function SaleReturnForm({ data, shop }: SaleReturnFormProps) {
           <div>
             <h1 className="text-2xl font-bold tracking-tight">বিক্রয় ফেরত</h1>
             <p className="text-sm text-muted-foreground">
-              মেমো <span className="font-mono font-medium">{data.invoiceNo}</span>{" "}
+              মেমো <span className="tabular-nums font-medium">{data.invoiceNo}</span>{" "}
               • {formatDateBn(data.date, { withTime: true })} • {data.customerName}
             </p>
           </div>
@@ -381,13 +381,13 @@ export function SaleReturnForm({ data, shop }: SaleReturnFormProps) {
                           ইউনিট: {line.unitNameBn}
                         </div>
                       </TableCell>
-                      <TableCell className="text-right font-mono text-sm whitespace-nowrap">
+                      <TableCell className="text-right tabular-nums text-sm whitespace-nowrap">
                         {toBanglaDigits(line.soldQty)} {line.unitNameBn}
                       </TableCell>
-                      <TableCell className="text-right font-mono text-sm whitespace-nowrap text-muted-foreground">
+                      <TableCell className="text-right tabular-nums text-sm whitespace-nowrap text-muted-foreground">
                         {toBanglaDigits(line.alreadyReturnedQty)} {line.unitNameBn}
                       </TableCell>
-                      <TableCell className="text-right font-mono text-sm font-semibold whitespace-nowrap">
+                      <TableCell className="text-right tabular-nums text-sm font-semibold whitespace-nowrap">
                         {toBanglaDigits(line.returnableQty)} {line.unitNameBn}
                       </TableCell>
                       <TableCell className="text-right">
@@ -401,7 +401,7 @@ export function SaleReturnForm({ data, shop }: SaleReturnFormProps) {
                           onChange={(e) => handleQtyChange(line, e.target.value)}
                           placeholder="0"
                           disabled={disabled}
-                          className="h-9 text-right font-mono"
+                          className="h-9 text-right tabular-nums"
                         />
                       </TableCell>
                       <TableCell className="text-right">
@@ -416,7 +416,7 @@ export function SaleReturnForm({ data, shop }: SaleReturnFormProps) {
                             handleAmountChange(line.saleItemId, e.target.value)
                           }
                           disabled={disabled || maxAmt.lte(0)}
-                          className="h-9 text-right font-mono"
+                          className="h-9 text-right tabular-nums"
                         />
                         {maxAmt.gt(0) && (
                           <p className="mt-0.5 text-[11px] text-muted-foreground">
@@ -541,7 +541,7 @@ export function SaleReturnForm({ data, shop }: SaleReturnFormProps) {
               </div>
               <div className="flex justify-between border-t pt-2 text-lg font-bold">
                 <span>মোট ফেরত</span>
-                <span className="font-mono">{formatBDT(totalRefund)}</span>
+                <span className="tabular-nums">{formatBDT(totalRefund)}</span>
               </div>
             </div>
 

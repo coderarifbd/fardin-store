@@ -32,7 +32,6 @@ export interface ProductImportPreviewRow {
   unitsSummary: string;
   openingSummary: string;
   errors: string[];
-  // Internal parsed payload used on commit
   _parsed?: {
     sku: string;
     name: string;
@@ -41,6 +40,7 @@ export interface ProductImportPreviewRow {
     brandName: string | null;
     baseUnitId: string;
     minStock: string;
+    isActive: boolean | null;
     units: ImportUnitSpec[];
     openingQtyBase: string | null;
     openingAvgCost: string | null;
@@ -70,6 +70,7 @@ export interface ImportCommitResult {
   type: ImportEntityType;
   createdCount: number;
   updatedCount: number;
+  unchangedCount: number;
   openingStockCount: number;
 }
 
@@ -93,6 +94,10 @@ export const PRODUCT_HEADERS = [
   "ফ্যাক্টর ২",
   "বিক্রয় মূল্য ২",
   "ক্রয় মূল্য ২",
+  "অতিরিক্ত ইউনিট ৩",
+  "ফ্যাক্টর ৩",
+  "বিক্রয় মূল্য ৩",
+  "ক্রয় মূল্য ৩",
   "শুরুর স্টক পরিমাণ",
   "শুরুর স্টক ইউনিট",
   "শুরুর স্টক একক খরচ",
@@ -122,7 +127,11 @@ function cellToString(value: ExcelJS.CellValue): string {
     if ("text" in value && typeof value.text === "string") {
       return value.text.trim();
     }
-    if ("result" in value && value.result !== undefined && value.result !== null) {
+    if (
+      "result" in value &&
+      value.result !== undefined &&
+      value.result !== null
+    ) {
       return String(value.result).trim();
     }
     if ("richText" in value && Array.isArray(value.richText)) {
@@ -154,6 +163,48 @@ function parseOptionalNonNegDecimal(
   }
 }
 
+function parseOptionalActiveFlag(raw: string): boolean | null {
+  const s = raw.trim().toLowerCase();
+  if (!s) return null;
+  if (s === "হ্যাঁ" || s === "yes" || s === "true" || s === "1" || s === "সক্রিয়") {
+    return true;
+  }
+  if (s === "না" || s === "no" || s === "false" || s === "0" || s === "নিষ্ক্রিয়") {
+    return false;
+  }
+  return null;
+}
+
+function buildHeaderIndex(ws: ExcelJS.Worksheet): Map<string, number> {
+  const map = new Map<string, number>();
+  const headerRow = ws.getRow(1);
+  headerRow.eachCell((cell, colNumber) => {
+    const text = cellToString(cell.value).toLowerCase();
+    if (text && !map.has(text)) {
+      map.set(text, colNumber);
+    }
+  });
+  return map;
+}
+
+function readByHeader(
+  row: ExcelJS.Row,
+  headerMap: Map<string, number>,
+  aliases: readonly string[],
+  fallbackCol?: number,
+): string {
+  for (const alias of aliases) {
+    const col = headerMap.get(alias.toLowerCase());
+    if (col !== undefined) {
+      return cellToString(row.getCell(col).value);
+    }
+  }
+  if (fallbackCol !== undefined) {
+    return cellToString(row.getCell(fallbackCol).value);
+  }
+  return "";
+}
+
 export async function generateImportTemplate(
   type: ImportEntityType,
 ): Promise<Buffer> {
@@ -172,6 +223,7 @@ export async function generateImportTemplate(
         fgColor: { argb: "FFE8F0FE" },
       };
     });
+    ws.views = [{ state: "frozen", ySplit: 1 }];
 
     ws.addRow([
       "P-1001",
@@ -188,6 +240,10 @@ export async function generateImportTemplate(
       2050,
       1800,
       "ফুট",
+      "",
+      "",
+      "",
+      "",
       "",
       "",
       "",
@@ -213,6 +269,10 @@ export async function generateImportTemplate(
       "",
       "",
       "",
+      "",
+      "",
+      "",
+      "",
       2,
       "বক্স",
       640,
@@ -232,6 +292,7 @@ export async function generateImportTemplate(
         fgColor: { argb: "FFE8F0FE" },
       };
     });
+    ws.views = [{ state: "frozen", ySplit: 1 }];
     ws.addRow(["রহিম ইলেকট্রিশিয়ান", "01711000011", "মিরপুর, ঢাকা", 500]);
     ws.addRow(["জামাল হার্ডওয়্যার", "01811000022", "উত্তরা, ঢাকা", 0]);
     ws.columns = [
@@ -251,6 +312,7 @@ export async function generateImportTemplate(
         fgColor: { argb: "FFE8F0FE" },
       };
     });
+    ws.views = [{ state: "frozen", ySplit: 1 }];
     ws.addRow(["নবাবপুর কেবল হাউজ", "01712000033", "নবাবপুর, ঢাকা", 15000]);
     ws.addRow(["ডিজিটাল ইলেকট্রিক সাপ্লাই", "01912000044", "গুলিস্তান, ঢাকা", 0]);
     ws.columns = [
@@ -287,12 +349,32 @@ function buildUnitMatcher(units: readonly UnitLookupRow[]) {
 }
 
 function normalizePhone(raw: string): string {
-  // Strip spaces/dashes; restore leading 0 if Excel stripped it from 10-digit BD mobile (1XXXXXXXXX)
   const cleaned = raw.replace(/[\s-]/g, "");
   if (/^1[3-9]\d{8}$/.test(cleaned)) {
     return `0${cleaned}`;
   }
   return cleaned;
+}
+
+function sameMoney(
+  a: { toString(): string } | string | number | null | undefined,
+  b: string | null | undefined,
+): boolean {
+  const aEmpty = a === null || a === undefined || String(a).trim() === "";
+  const bEmpty = b === null || b === undefined || String(b).trim() === "";
+  if (aEmpty && bEmpty) return true;
+  if (aEmpty || bEmpty) return false;
+  return round2(a!).eq(round2(b!));
+}
+
+function sameDecimal(
+  a: { toString(): string } | string | number,
+  b: string,
+  places: number,
+): boolean {
+  return toDec(a)
+    .toDecimalPlaces(places, Decimal.ROUND_HALF_UP)
+    .eq(toDec(b).toDecimalPlaces(places, Decimal.ROUND_HALF_UP));
 }
 
 export async function parseAndValidateImport(
@@ -312,6 +394,8 @@ export async function parseAndValidateImport(
     throw new Error("Excel ফাইলে কোনো শিট (Worksheet) পাওয়া যায়নি");
   }
 
+  const headerMap = buildHeaderIndex(ws);
+
   if (type === "products") {
     const [units, existingProducts] = await Promise.all([
       prismaClient.unit.findMany(),
@@ -325,40 +409,108 @@ export async function parseAndValidateImport(
       existingProducts.map((p) => p.sku.trim().toUpperCase()),
     );
     const seenSkus = new Set<string>();
+    const hasExtra3Col = headerMap.has("অতিরিক্ত ইউনিট ৩");
 
     const rows: ProductImportPreviewRow[] = [];
 
     for (let r = 2; r <= ws.rowCount; r++) {
       const row = ws.getRow(r);
-      const vals = Array.from({ length: 20 }, (_, i) =>
-        cellToString(row.getCell(i + 1).value),
+
+      const skuRaw = readByHeader(row, headerMap, ["SKU *", "SKU"], 1);
+      const name = readByHeader(
+        row,
+        headerMap,
+        ["পণ্যের নাম (ইংরেজি) *", "পণ্যের নাম (ইংরেজি)"],
+        2,
       );
-      if (vals.every((v) => v === "")) continue;
+      const nameBnRaw = readByHeader(row, headerMap, ["পণ্যের নাম (বাংলা)"], 3);
+      const categoryName = readByHeader(
+        row,
+        headerMap,
+        ["ক্যাটাগরি *", "ক্যাটাগরি"],
+        4,
+      );
+      const brandNameRaw = readByHeader(row, headerMap, ["ব্র্যান্ড"], 5);
+      const baseUnitRaw = readByHeader(
+        row,
+        headerMap,
+        ["বেস ইউনিট *", "বেস ইউনিট"],
+        6,
+      );
+      const minStockRaw = readByHeader(row, headerMap, ["ন্যূনতম স্টক"], 7);
+      const baseSaleRaw = readByHeader(row, headerMap, ["বেস বিক্রয় মূল্য"], 8);
+      const basePurchaseRaw = readByHeader(
+        row,
+        headerMap,
+        ["বেস ক্রয় মূল্য"],
+        9,
+      );
+
+      const extra1Name = readByHeader(row, headerMap, ["অতিরিক্ত ইউনিট ১"], 10);
+      const extra1FactorRaw = readByHeader(row, headerMap, ["ফ্যাক্টর ১"], 11);
+      const extra1SaleRaw = readByHeader(row, headerMap, ["বিক্রয় মূল্য ১"], 12);
+      const extra1PurchaseRaw = readByHeader(
+        row,
+        headerMap,
+        ["ক্রয় মূল্য ১"],
+        13,
+      );
+
+      const extra2Name = readByHeader(row, headerMap, ["অতিরিক্ত ইউনিট ২"], 14);
+      const extra2FactorRaw = readByHeader(row, headerMap, ["ফ্যাক্টর ২"], 15);
+      const extra2SaleRaw = readByHeader(row, headerMap, ["বিক্রয় মূল্য ২"], 16);
+      const extra2PurchaseRaw = readByHeader(
+        row,
+        headerMap,
+        ["ক্রয় মূল্য ২"],
+        17,
+      );
+
+      const extra3Name = hasExtra3Col
+        ? readByHeader(row, headerMap, ["অতিরিক্ত ইউনিট ৩"], 18)
+        : "";
+      const extra3FactorRaw = hasExtra3Col
+        ? readByHeader(row, headerMap, ["ফ্যাক্টর ৩"], 19)
+        : "";
+      const extra3SaleRaw = hasExtra3Col
+        ? readByHeader(row, headerMap, ["বিক্রয় মূল্য ৩"], 20)
+        : "";
+      const extra3PurchaseRaw = hasExtra3Col
+        ? readByHeader(row, headerMap, ["ক্রয় মূল্য ৩"], 21)
+        : "";
+
+      const openingQtyRaw = readByHeader(
+        row,
+        headerMap,
+        ["শুরুর স্টক পরিমাণ"],
+        hasExtra3Col ? undefined : 18,
+      );
+      const openingUnitRaw = readByHeader(
+        row,
+        headerMap,
+        ["শুরুর স্টক ইউনিট"],
+        hasExtra3Col ? undefined : 19,
+      );
+      const openingCostRaw = readByHeader(
+        row,
+        headerMap,
+        ["শুরুর স্টক একক খরচ"],
+        hasExtra3Col ? undefined : 20,
+      );
+      const activeRaw = readByHeader(row, headerMap, ["সক্রিয়"]);
+
+      if (
+        !skuRaw &&
+        !name &&
+        !nameBnRaw &&
+        !categoryName &&
+        !baseUnitRaw &&
+        !openingQtyRaw
+      ) {
+        continue;
+      }
 
       const errors: string[] = [];
-      const [
-        skuRaw,
-        name,
-        nameBnRaw,
-        categoryName,
-        brandNameRaw,
-        baseUnitRaw,
-        minStockRaw,
-        baseSaleRaw,
-        basePurchaseRaw,
-        extra1Name,
-        extra1FactorRaw,
-        extra1SaleRaw,
-        extra1PurchaseRaw,
-        extra2Name,
-        extra2FactorRaw,
-        extra2SaleRaw,
-        extra2PurchaseRaw,
-        openingQtyRaw,
-        openingUnitRaw,
-        openingCostRaw,
-      ] = vals;
-
       const sku = skuRaw.toUpperCase();
       if (!sku) errors.push("SKU আবশ্যক");
       else if (seenSkus.has(sku)) {
@@ -397,11 +549,9 @@ export async function parseAndValidateImport(
 
       const unitSpecs: ImportUnitSpec[] = [];
       const usedUnitIds = new Set<string>();
-      const unitObjById = new Map<string, UnitLookupRow>();
 
       if (baseUnit) {
         usedUnitIds.add(baseUnit.id);
-        unitObjById.set(baseUnit.id, baseUnit);
         unitSpecs.push({
           unitId: baseUnit.id,
           unitNameBn: baseUnit.nameBn,
@@ -430,6 +580,13 @@ export async function parseAndValidateImport(
           sale: extra2SaleRaw,
           purchase: extra2PurchaseRaw,
         },
+        {
+          idx: 3,
+          name: extra3Name,
+          factor: extra3FactorRaw,
+          sale: extra3SaleRaw,
+          purchase: extra3PurchaseRaw,
+        },
       ];
 
       let hasPackDefaultPurchase = false;
@@ -446,7 +603,10 @@ export async function parseAndValidateImport(
           continue;
         }
         if (baseUnit) {
-          if (unit.dimension !== "PACK" && unit.dimension !== baseUnit.dimension) {
+          if (
+            unit.dimension !== "PACK" &&
+            unit.dimension !== baseUnit.dimension
+          ) {
             errors.push(
               `"${unit.nameBn}" ইউনিটটি বেস ইউনিট "${baseUnit.nameBn}" এর সাথে সামঞ্জস্যপূর্ণ নয়`,
             );
@@ -454,7 +614,10 @@ export async function parseAndValidateImport(
           }
 
           let factorDec: Decimal | null = null;
-          if (unit.dimension !== "PACK" && unit.dimension === baseUnit.dimension) {
+          if (
+            unit.dimension !== "PACK" &&
+            unit.dimension === baseUnit.dimension
+          ) {
             factorDec = standardFactor(unit, baseUnit);
           } else {
             if (!ex.factor) {
@@ -488,7 +651,6 @@ export async function parseAndValidateImport(
 
           if (factorDec) {
             usedUnitIds.add(unit.id);
-            unitObjById.set(unit.id, unit);
             const makeDefaultPurchase =
               unit.dimension === "PACK" && !hasPackDefaultPurchase;
             if (makeDefaultPurchase && unitSpecs.length > 0) {
@@ -498,7 +660,9 @@ export async function parseAndValidateImport(
             unitSpecs.push({
               unitId: unit.id,
               unitNameBn: unit.nameBn,
-              factor: factorDec.toDecimalPlaces(6, Decimal.ROUND_HALF_UP).toString(),
+              factor: factorDec
+                .toDecimalPlaces(6, Decimal.ROUND_HALF_UP)
+                .toString(),
               salePrice: exSale ? round2(exSale).toFixed(2) : null,
               purchasePrice: exPurchase ? round2(exPurchase).toFixed(2) : null,
               isDefaultSale: false,
@@ -514,7 +678,8 @@ export async function parseAndValidateImport(
 
       let openingQtyBase: string | null = null;
       let openingAvgCost: string | null = null;
-      let openingSummary = "—";
+      let openingSummary =
+        mode === "UPDATE" ? "অপরিবর্তিত (স্টক বদলাবে না)" : "—";
 
       if (openingQtyRaw) {
         const openQtyParsed = parseOptionalNonNegDecimal(
@@ -552,10 +717,10 @@ export async function parseAndValidateImport(
                   errors,
                 ) ?? new Decimal(0);
 
-              const qtyBase = toBase(openQtyParsed, matchedSpec.factor).toDecimalPlaces(
-                3,
-                Decimal.ROUND_HALF_UP,
-              );
+              const qtyBase = toBase(
+                openQtyParsed,
+                matchedSpec.factor,
+              ).toDecimalPlaces(3, Decimal.ROUND_HALF_UP);
               const avgCost = round2(div(costPerUnit, matchedSpec.factor));
 
               if (mode === "UPDATE") {
@@ -579,9 +744,14 @@ export async function parseAndValidateImport(
         categoryName,
         brandName: brandNameRaw || null,
         baseUnitNameBn: baseUnit?.nameBn ?? baseUnitRaw,
-        minStock: minStockDec.toDecimalPlaces(3, Decimal.ROUND_HALF_UP).toString(),
+        minStock: minStockDec
+          .toDecimalPlaces(3, Decimal.ROUND_HALF_UP)
+          .toString(),
         unitsSummary: unitSpecs
-          .map((u) => `${u.unitNameBn}${u.factor !== "1" ? ` (×${u.factor})` : ""}`)
+          .map(
+            (u) =>
+              `${u.unitNameBn}${u.factor !== "1" ? ` (×${u.factor})` : ""}`,
+          )
           .join(", "),
         openingSummary,
         errors,
@@ -597,6 +767,7 @@ export async function parseAndValidateImport(
                 minStock: minStockDec
                   .toDecimalPlaces(3, Decimal.ROUND_HALF_UP)
                   .toFixed(3),
+                isActive: parseOptionalActiveFlag(activeRaw),
                 units: unitSpecs,
                 openingQtyBase,
                 openingAvgCost,
@@ -622,10 +793,11 @@ export async function parseAndValidateImport(
   if (type === "customers") {
     const existing = await prismaClient.customer.findMany({
       where: { isWalkIn: false },
-      select: { phone: true },
+      select: { name: true, phone: true },
     });
     for (const c of existing) {
       if (c.phone) existingPhones.add(c.phone.trim());
+      else existingNamesNoPhone.add(c.name.trim().toLowerCase());
     }
   } else {
     const existing = await prismaClient.supplier.findMany({
@@ -642,10 +814,22 @@ export async function parseAndValidateImport(
 
   for (let r = 2; r <= ws.rowCount; r++) {
     const row = ws.getRow(r);
-    const name = cellToString(row.getCell(1).value);
-    const phoneRaw = cellToString(row.getCell(2).value);
-    const address = cellToString(row.getCell(3).value);
-    const openingRaw = cellToString(row.getCell(4).value);
+    const name = readByHeader(row, headerMap, ["নাম *", "নাম"], 1);
+    const phoneRaw = readByHeader(
+      row,
+      headerMap,
+      ["ফোন (01XXXXXXXXX)", "ফোন"],
+      2,
+    );
+    const address = readByHeader(row, headerMap, ["ঠিকানা"], 3);
+    const openingRaw = readByHeader(
+      row,
+      headerMap,
+      type === "customers"
+        ? ["শুরুর বাকি (৳)", "বর্তমান বাকি (৳)"]
+        : ["শুরুর দেনা (৳)", "বর্তমান দেনা (৳)"],
+      4,
+    );
 
     if (!name && !phoneRaw && !address && !openingRaw) continue;
 
@@ -655,7 +839,9 @@ export async function parseAndValidateImport(
     const phone = phoneRaw ? normalizePhone(phoneRaw) : null;
     if (phone) {
       if (!BD_PHONE_RE.test(phone)) {
-        errors.push(`সঠিক বাংলাদেশি ফোন নম্বর দিন (01XXXXXXXXX): "${phoneRaw}"`);
+        errors.push(
+          `সঠিক বাংলাদেশি ফোন নম্বর দিন (01XXXXXXXXX): "${phoneRaw}"`,
+        );
       } else if (seenPhones.has(phone)) {
         errors.push(`ডুপ্লিকেট ফোন নম্বর (${phone}) এই ফাইলেই আছে`);
       } else {
@@ -672,9 +858,7 @@ export async function parseAndValidateImport(
 
     const isUpdate = phone
       ? existingPhones.has(phone)
-      : type === "suppliers" &&
-        Boolean(name) &&
-        existingNamesNoPhone.has(name.toLowerCase());
+      : Boolean(name) && existingNamesNoPhone.has(name.toLowerCase());
 
     partyRows.push({
       rowNumber: r,
@@ -719,10 +903,10 @@ export async function commitImport(
   return prismaClient.$transaction(async (tx) => {
     let createdCount = 0;
     let updatedCount = 0;
+    let unchangedCount = 0;
     let openingStockCount = 0;
 
     if (type === "products" && preview.productRows) {
-      // Load existing categories & brands to resolve or auto-create
       const [categories, brands] = await Promise.all([
         tx.category.findMany({ select: { id: true, name: true } }),
         tx.brand.findMany({ select: { id: true, name: true } }),
@@ -761,23 +945,56 @@ export async function commitImport(
 
         const existing = await tx.product.findUnique({
           where: { sku: parsed.sku },
-          select: { id: true },
+          include: {
+            productUnits: true,
+          },
         });
 
         if (existing) {
-          // Update info & upsert unit prices — NEVER duplicate opening stock!
-          await tx.product.update({
-            where: { id: existing.id },
-            data: {
-              name: parsed.name,
-              nameBn: parsed.nameBn,
-              categoryId,
-              brandId,
-              minStock: parsed.minStock,
-            },
+          // Check if anything actually changed — NEVER touch stockQty or avgCost!
+          const nextIsActive =
+            parsed.isActive !== null ? parsed.isActive : existing.isActive;
+          const productFieldsChanged =
+            existing.name !== parsed.name ||
+            (existing.nameBn ?? null) !== parsed.nameBn ||
+            existing.categoryId !== categoryId ||
+            (existing.brandId ?? null) !== brandId ||
+            !sameDecimal(existing.minStock, parsed.minStock, 3) ||
+            existing.isActive !== nextIsActive;
+
+          const existingUnitMap = new Map(
+            (existing.productUnits ?? []).map((pu) => [pu.unitId, pu]),
+          );
+          const unitsToUpsert = parsed.units.filter((u) => {
+            const prev = existingUnitMap.get(u.unitId);
+            if (!prev) return true;
+            return (
+              !sameDecimal(prev.factor, u.factor, 6) ||
+              !sameMoney(prev.salePrice, u.salePrice) ||
+              !sameMoney(prev.purchasePrice, u.purchasePrice)
+            );
           });
 
-          for (const u of parsed.units) {
+          if (!productFieldsChanged && unitsToUpsert.length === 0) {
+            unchangedCount += 1;
+            continue;
+          }
+
+          if (productFieldsChanged) {
+            await tx.product.update({
+              where: { id: existing.id },
+              data: {
+                name: parsed.name,
+                nameBn: parsed.nameBn,
+                categoryId,
+                brandId,
+                minStock: parsed.minStock,
+                isActive: nextIsActive,
+              },
+            });
+          }
+
+          for (const u of unitsToUpsert) {
             await tx.productUnit.upsert({
               where: {
                 productId_unitId: {
@@ -818,7 +1035,7 @@ export async function commitImport(
               minStock: parsed.minStock,
               stockQty: hasOpen ? parsed.openingQtyBase! : "0.000",
               avgCost: hasOpen ? (parsed.openingAvgCost ?? "0.00") : "0.00",
-              isActive: true,
+              isActive: parsed.isActive ?? true,
               productUnits: {
                 create: parsed.units.map((u) => ({
                   unitId: u.unitId,
@@ -856,10 +1073,22 @@ export async function commitImport(
       for (const row of preview.partyRows) {
         const existing = row.phone
           ? await tx.customer.findUnique({ where: { phone: row.phone } })
-          : null;
+          : await tx.customer.findFirst({
+              where: {
+                name: { equals: row.name, mode: "insensitive" },
+                phone: null,
+                isWalkIn: false,
+              },
+            });
 
         if (existing) {
-          // Update info only — never duplicate opening balance
+          const changed =
+            existing.name !== row.name ||
+            (existing.address ?? null) !== row.address;
+          if (!changed) {
+            unchangedCount += 1;
+            continue;
+          }
           await tx.customer.update({
             where: { id: existing.id },
             data: {
@@ -895,7 +1124,13 @@ export async function commitImport(
             });
 
         if (existing) {
-          // Update info only — never duplicate opening balance
+          const changed =
+            existing.name !== row.name ||
+            (existing.address ?? null) !== row.address;
+          if (!changed) {
+            unchangedCount += 1;
+            continue;
+          }
           await tx.supplier.update({
             where: { id: existing.id },
             data: {
@@ -920,28 +1155,32 @@ export async function commitImport(
       }
     }
 
-    await writeAuditLog(tx, {
-      userId: actorId,
-      action: "BULK_IMPORT",
-      entity:
-        type === "products"
-          ? "Product"
-          : type === "customers"
-            ? "Customer"
-            : "Supplier",
-      entityId: `import-${type}-${now.getTime()}`,
-      after: {
-        type,
-        createdCount,
-        updatedCount,
-        openingStockCount,
-      },
-    });
+    if (createdCount > 0 || updatedCount > 0) {
+      await writeAuditLog(tx, {
+        userId: actorId,
+        action: "BULK_IMPORT",
+        entity:
+          type === "products"
+            ? "Product"
+            : type === "customers"
+              ? "Customer"
+              : "Supplier",
+        entityId: `import-${type}-${now.getTime()}`,
+        after: {
+          type,
+          createdCount,
+          updatedCount,
+          unchangedCount,
+          openingStockCount,
+        },
+      });
+    }
 
     return {
       type,
       createdCount,
       updatedCount,
+      unchangedCount,
       openingStockCount,
     };
   });

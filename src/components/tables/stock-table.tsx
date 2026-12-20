@@ -144,7 +144,7 @@ export function StockTable({
         id: "sku",
         header: "SKU",
         cell: ({ row }) => (
-          <span className="font-mono text-xs text-muted-foreground">
+          <span className="tabular-nums text-xs text-muted-foreground">
             {row.original.sku}
           </span>
         ),
@@ -202,7 +202,7 @@ export function StockTable({
         id: "baseQty",
         header: () => <span className="block text-right">বেস পরিমাণ</span>,
         cell: ({ row }) => (
-          <span className="block text-right font-mono text-xs sm:text-sm whitespace-nowrap">
+          <span className="block text-right tabular-nums text-xs sm:text-sm whitespace-nowrap">
             {toBanglaDigits(row.original.stockQty)}{" "}
             {row.original.baseUnitNameBn}
           </span>
@@ -216,7 +216,7 @@ export function StockTable({
           id: "avgCost",
           header: () => <span className="block text-right">গড় ক্রয়মূল্য</span>,
           cell: ({ row }) => (
-            <span className="block text-right font-mono text-xs sm:text-sm whitespace-nowrap">
+            <span className="block text-right tabular-nums text-xs sm:text-sm whitespace-nowrap">
               {row.original.avgCost ? formatBDT(row.original.avgCost) : "—"}
             </span>
           ),
@@ -225,7 +225,7 @@ export function StockTable({
           id: "stockValue",
           header: () => <span className="block text-right">স্টক মূল্য</span>,
           cell: ({ row }) => (
-            <span className="block text-right font-mono text-xs font-semibold sm:text-sm whitespace-nowrap">
+            <span className="block text-right tabular-nums text-xs font-semibold sm:text-sm whitespace-nowrap">
               {row.original.stockValue
                 ? formatBDT(row.original.stockValue)
                 : "—"}
@@ -453,7 +453,7 @@ export function StockTable({
                       <TableCell colSpan={6} className="text-right font-bold">
                         মোট স্টক মূল্য (ফিল্টারকৃত সব প্রোডাক্ট):
                       </TableCell>
-                      <TableCell className="text-right font-mono font-bold whitespace-nowrap">
+                      <TableCell className="text-right tabular-nums font-bold whitespace-nowrap">
                         {formatBDT(totalStockValue)}
                       </TableCell>
                       <TableCell />
@@ -553,18 +553,18 @@ export function StockTable({
                               >
                                 {m.nameBn || m.name}
                               </Link>
-                              <p className="font-mono text-xs text-muted-foreground">
+                              <p className="tabular-nums text-xs text-muted-foreground">
                                 {m.sku}
                               </p>
                             </TableCell>
-                            <TableCell className="text-right font-mono text-sm">
+                            <TableCell className="text-right tabular-nums text-sm">
                               {toBanglaDigits(m.cachedQty)} {m.baseUnitNameBn}
                             </TableCell>
-                            <TableCell className="text-right font-mono text-sm">
+                            <TableCell className="text-right tabular-nums text-sm">
                               {toBanglaDigits(m.movementsSum)}{" "}
                               {m.baseUnitNameBn}
                             </TableCell>
-                            <TableCell className="text-right font-mono text-sm font-bold text-destructive">
+                            <TableCell className="text-right tabular-nums text-sm font-bold text-destructive">
                               {toBanglaDigits(m.diff)} {m.baseUnitNameBn}
                             </TableCell>
                           </TableRow>

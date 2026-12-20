@@ -192,7 +192,7 @@ export function SalesTable({
         cell: ({ row }) => (
           <Link
             href={`/sales/${row.original.id}`}
-            className="font-mono text-xs font-medium hover:underline sm:text-sm"
+            className="tabular-nums text-xs font-medium hover:underline sm:text-sm"
           >
             {row.original.invoiceNo}
           </Link>
@@ -223,7 +223,7 @@ export function SalesTable({
         id: "total",
         header: () => <span className="block text-right">মোট</span>,
         cell: ({ row }) => (
-          <span className="block text-right font-mono text-xs sm:text-sm">
+          <span className="block text-right tabular-nums text-xs sm:text-sm">
             {formatBDT(row.original.total)}
           </span>
         ),
@@ -232,7 +232,7 @@ export function SalesTable({
         id: "paid",
         header: () => <span className="block text-right">আদায়</span>,
         cell: ({ row }) => (
-          <span className="block text-right font-mono text-xs sm:text-sm">
+          <span className="block text-right tabular-nums text-xs sm:text-sm">
             {formatBDT(row.original.paid)}
           </span>
         ),
@@ -246,8 +246,8 @@ export function SalesTable({
             <span
               className={
                 d.gt(0) && row.original.status !== "CANCELLED"
-                  ? "block text-right font-mono text-xs font-semibold text-destructive sm:text-sm"
-                  : "block text-right font-mono text-xs sm:text-sm"
+                  ? "block text-right tabular-nums text-xs font-semibold text-destructive sm:text-sm"
+                  : "block text-right tabular-nums text-xs sm:text-sm"
               }
             >
               {formatBDT(d)}
@@ -269,8 +269,8 @@ export function SalesTable({
             <span
               className={
                 p && p.lt(0)
-                  ? "block text-right font-mono text-xs text-destructive sm:text-sm"
-                  : "block text-right font-mono text-xs text-emerald-700 dark:text-emerald-400 sm:text-sm"
+                  ? "block text-right tabular-nums text-xs text-destructive sm:text-sm"
+                  : "block text-right tabular-nums text-xs text-emerald-700 dark:text-emerald-400 sm:text-sm"
               }
             >
               {p ? formatBDT(p) : "—"}
@@ -560,23 +560,23 @@ export function SalesTable({
                       মোট
                       {initialFilters.status === "ALL" ? " (বাতিল বাদে)" : ""}
                     </TableCell>
-                    <TableCell className="text-right font-mono font-bold">
+                    <TableCell className="text-right tabular-nums font-bold">
                       {formatBDT(sumTotal)}
                     </TableCell>
-                    <TableCell className="text-right font-mono font-bold">
+                    <TableCell className="text-right tabular-nums font-bold">
                       {formatBDT(sumPaid)}
                     </TableCell>
                     <TableCell
                       className={
                         sumDueDec.gt(0)
-                          ? "text-right font-mono font-bold text-destructive"
-                          : "text-right font-mono font-bold"
+                          ? "text-right tabular-nums font-bold text-destructive"
+                          : "text-right tabular-nums font-bold"
                       }
                     >
                       {formatBDT(sumDueDec)}
                     </TableCell>
                     {canManage && (
-                      <TableCell className="text-right font-mono font-bold text-emerald-700 dark:text-emerald-400">
+                      <TableCell className="text-right tabular-nums font-bold text-emerald-700 dark:text-emerald-400">
                         {sumProfit ? formatBDT(sumProfit) : "—"}
                       </TableCell>
                     )}

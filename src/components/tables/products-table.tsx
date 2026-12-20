@@ -9,6 +9,8 @@ import {
   type ColumnDef,
 } from "@tanstack/react-table";
 import {
+  ChevronDown,
+  Download,
   Eye,
   FolderTree,
   Loader2,
@@ -24,6 +26,12 @@ import { toggleProductActiveAction } from "@/actions/product";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { LinkButton } from "@/components/ui/link-button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -158,7 +166,7 @@ export function ProductsTable({
         id: "sku",
         header: "SKU",
         cell: ({ row }) => (
-          <span className="font-mono text-xs">{row.original.sku}</span>
+          <span className="tabular-nums text-xs">{row.original.sku}</span>
         ),
       },
       {
@@ -349,6 +357,52 @@ export function ProductsTable({
               <Ruler className="mr-1.5 size-4" />
               ইউনিট
             </LinkButton>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={<Button type="button" variant="outline" size="sm" />}
+              >
+                <Download className="mr-1.5 size-4" />
+                এক্সপোর্ট
+                <ChevronDown className="ml-1 size-3.5" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem
+                  nativeButton={false}
+                  render={<a href="/api/export/products?scope=all" download />}
+                >
+                  সব পণ্য (.xlsx)
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  nativeButton={false}
+                  render={
+                    <a
+                      href={(() => {
+                        const qs = new URLSearchParams({ scope: "filtered" });
+                        if (initialFilters.search.trim()) {
+                          qs.set("q", initialFilters.search.trim());
+                        }
+                        if (initialFilters.categoryId) {
+                          qs.set("category", initialFilters.categoryId);
+                        }
+                        if (initialFilters.brandId) {
+                          qs.set("brand", initialFilters.brandId);
+                        }
+                        if (initialFilters.status !== "all") {
+                          qs.set("status", initialFilters.status);
+                        }
+                        if (initialFilters.lowStock) {
+                          qs.set("lowStock", "1");
+                        }
+                        return `/api/export/products?${qs.toString()}`;
+                      })()}
+                      download
+                    />
+                  }
+                >
+                  বর্তমান ফিল্টার (.xlsx)
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
             <LinkButton href="/products/new">
               <Plus className="mr-1.5 size-4" />
               নতুন প্রোডাক্ট

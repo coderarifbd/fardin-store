@@ -264,7 +264,7 @@ export function ExpenseFormDialog({
                   max={context.isCashier ? context.cashierLimit : undefined}
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
-                  className="font-mono"
+                  className="tabular-nums"
                   placeholder="0.00"
                   required
                   disabled={isPending}

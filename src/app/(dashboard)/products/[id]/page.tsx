@@ -91,11 +91,11 @@ async function ProductDetailContent({ params }: ProductDetailPageProps) {
           <CardContent className="grid grid-cols-2 gap-3 text-sm">
             <div>
               <p className="text-xs text-muted-foreground">SKU</p>
-              <p className="font-mono font-medium">{product.sku}</p>
+              <p className="tabular-nums font-medium">{product.sku}</p>
             </div>
             <div>
               <p className="text-xs text-muted-foreground">বারকোড</p>
-              <p className="font-mono font-medium">{product.barcode ?? "—"}</p>
+              <p className="tabular-nums font-medium">{product.barcode ?? "—"}</p>
             </div>
             <div>
               <p className="text-xs text-muted-foreground">ক্যাটাগরি</p>

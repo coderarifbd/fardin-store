@@ -318,13 +318,13 @@ export function AccountsDashboard({
               {rows.map((r) => (
                 <TableRow key={r.id}>
                   <TableCell className="font-medium">{r.name}</TableCell>
-                  <TableCell className="text-right font-mono text-sm">
+                  <TableCell className="text-right tabular-nums text-sm">
                     {formatBDT(r.cachedBalance)}
                   </TableCell>
-                  <TableCell className="text-right font-mono text-sm">
+                  <TableCell className="text-right tabular-nums text-sm">
                     {formatBDT(r.expectedBalance)}
                   </TableCell>
-                  <TableCell className="text-right font-mono text-sm font-bold text-destructive">
+                  <TableCell className="text-right tabular-nums text-sm font-bold text-destructive">
                     {formatBDT(r.diff)}
                   </TableCell>
                 </TableRow>
@@ -412,7 +412,7 @@ export function AccountsDashboard({
         <Card>
           <CardHeader className="pb-2">
             <CardDescription>মোট নগদ ও ব্যাংক ব্যালেন্স</CardDescription>
-            <CardTitle className="font-mono text-2xl">
+            <CardTitle className="tabular-nums text-2xl">
               {formatBDT(grandBalance)}
             </CardTitle>
           </CardHeader>
@@ -420,7 +420,7 @@ export function AccountsDashboard({
         <Card>
           <CardHeader className="pb-2">
             <CardDescription>আজকের মোট জমা (IN)</CardDescription>
-            <CardTitle className="font-mono text-2xl text-emerald-700 dark:text-emerald-400">
+            <CardTitle className="tabular-nums text-2xl text-emerald-700 dark:text-emerald-400">
               {formatBDT(grandTodayIn)}
             </CardTitle>
           </CardHeader>
@@ -428,7 +428,7 @@ export function AccountsDashboard({
         <Card>
           <CardHeader className="pb-2">
             <CardDescription>আজকের মোট খরচ/প্রদান (OUT)</CardDescription>
-            <CardTitle className="font-mono text-2xl text-destructive">
+            <CardTitle className="tabular-nums text-2xl text-destructive">
               {formatBDT(grandTodayOut)}
             </CardTitle>
           </CardHeader>
@@ -476,8 +476,8 @@ export function AccountsDashboard({
                   <span
                     className={
                       bal.lt(0)
-                        ? "font-mono text-2xl font-bold text-destructive"
-                        : "font-mono text-2xl font-bold text-foreground"
+                        ? "tabular-nums text-2xl font-bold text-destructive"
+                        : "tabular-nums text-2xl font-bold text-foreground"
                     }
                   >
                     {formatBDT(bal)}
@@ -488,13 +488,13 @@ export function AccountsDashboard({
                 <div className="grid grid-cols-2 gap-2 rounded-md bg-muted/40 p-2 text-xs">
                   <div>
                     <p className="text-muted-foreground">আজকের জমা</p>
-                    <p className="font-mono font-semibold text-emerald-700 dark:text-emerald-400">
+                    <p className="tabular-nums font-semibold text-emerald-700 dark:text-emerald-400">
                       +{formatBDT(acc.todayIn)}
                     </p>
                   </div>
                   <div>
                     <p className="text-muted-foreground">আজকের উত্তোলন</p>
-                    <p className="font-mono font-semibold text-destructive">
+                    <p className="tabular-nums font-semibold text-destructive">
                       −{formatBDT(acc.todayOut)}
                     </p>
                   </div>
@@ -605,7 +605,7 @@ export function AccountsDashboard({
                   min="0"
                   value={accOpening}
                   onChange={(e) => setAccOpening(e.target.value)}
-                  className="font-mono"
+                  className="tabular-nums"
                   disabled={isPending}
                 />
               </div>
@@ -705,7 +705,7 @@ export function AccountsDashboard({
                   min="0.01"
                   value={transferAmount}
                   onChange={(e) => setTransferAmount(e.target.value)}
-                  className="font-mono"
+                  className="tabular-nums"
                   required
                   disabled={isPending}
                 />
@@ -721,7 +721,7 @@ export function AccountsDashboard({
                   min="0"
                   value={transferFee}
                   onChange={(e) => setTransferFee(e.target.value)}
-                  className="font-mono"
+                  className="tabular-nums"
                   disabled={isPending}
                 />
               </div>
@@ -822,7 +822,7 @@ export function AccountsDashboard({
                   min="0.01"
                   value={capitalAmount}
                   onChange={(e) => setCapitalAmount(e.target.value)}
-                  className="font-mono"
+                  className="tabular-nums"
                   required
                   disabled={isPending}
                 />

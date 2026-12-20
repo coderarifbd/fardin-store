@@ -44,7 +44,7 @@ export function PaymentReceipt({
           <div className="space-y-0.5 border-b border-dashed border-black py-1.5 text-[10px]">
             <div className="flex justify-between gap-2">
               <span>রসিদ নং:</span>
-              <span className="font-mono font-semibold">{shortRef}</span>
+              <span className="tabular-nums font-semibold">{shortRef}</span>
             </div>
             <div className="flex justify-between gap-2">
               <span>তারিখ:</span>
@@ -86,7 +86,7 @@ export function PaymentReceipt({
               <p className="font-semibold">সমন্বয়কৃত মেমো:</p>
               {receipt.allocations.map((a) => (
                 <div key={a.invoiceId} className="flex justify-between">
-                  <span className="font-mono">{a.invoiceNo}</span>
+                  <span className="tabular-nums">{a.invoiceNo}</span>
                   <span>{formatBDTBn(a.amount)}</span>
                 </div>
               ))}
@@ -134,7 +134,7 @@ export function PaymentReceipt({
             {receipt.partyAddress && <p>ঠিকানা: {receipt.partyAddress}</p>}
           </div>
           <div className="space-y-0.5 sm:text-right">
-            <p className="font-mono font-semibold">রসিদ নং: {shortRef}</p>
+            <p className="tabular-nums font-semibold">রসিদ নং: {shortRef}</p>
             <p>তারিখ: {formatDateBn(receipt.date)}</p>
             <p>অ্যাকাউন্ট: {receipt.accountName}</p>
             <p>
@@ -149,7 +149,7 @@ export function PaymentReceipt({
               <td className="border border-black px-3 py-2 font-medium">
                 পূর্বের বাকি
               </td>
-              <td className="border border-black px-3 py-2 text-right font-mono">
+              <td className="border border-black px-3 py-2 text-right tabular-nums">
                 {formatBDTBn(receipt.previousDue)}
               </td>
             </tr>
@@ -157,7 +157,7 @@ export function PaymentReceipt({
               <td className="border border-black px-3 py-2 font-bold">
                 {amountLabel}
               </td>
-              <td className="border border-black px-3 py-2 text-right font-mono text-base font-bold">
+              <td className="border border-black px-3 py-2 text-right tabular-nums text-base font-bold">
                 {formatBDTBn(receipt.amount)}
               </td>
             </tr>
@@ -165,7 +165,7 @@ export function PaymentReceipt({
               <td className="border border-black px-3 py-2 font-semibold">
                 অবশিষ্ট বাকি
               </td>
-              <td className="border border-black px-3 py-2 text-right font-mono font-semibold">
+              <td className="border border-black px-3 py-2 text-right tabular-nums font-semibold">
                 {formatBDTBn(receipt.remainingDue)}
               </td>
             </tr>
@@ -189,10 +189,10 @@ export function PaymentReceipt({
               <tbody>
                 {receipt.allocations.map((a) => (
                   <tr key={a.invoiceId}>
-                    <td className="border border-black px-2 py-1 font-mono">
+                    <td className="border border-black px-2 py-1 tabular-nums">
                       {a.invoiceNo}
                     </td>
-                    <td className="border border-black px-2 py-1 text-right font-mono">
+                    <td className="border border-black px-2 py-1 text-right tabular-nums">
                       {formatBDTBn(a.amount)}
                     </td>
                   </tr>

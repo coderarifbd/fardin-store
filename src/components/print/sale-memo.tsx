@@ -82,7 +82,7 @@ export function SaleMemo({
           <div className="space-y-0.5 border-b border-dashed border-black py-1.5 text-[10px]">
             <div className="flex justify-between">
               <span>মেমো নং:</span>
-              <span className="font-mono font-semibold">{sale.invoiceNo}</span>
+              <span className="tabular-nums font-semibold">{sale.invoiceNo}</span>
             </div>
             <div className="flex justify-between">
               <span>তারিখ:</span>
@@ -213,7 +213,7 @@ export function SaleMemo({
             {sale.customerAddress && <p>ঠিকানা: {sale.customerAddress}</p>}
           </div>
           <div className="space-y-0.5 sm:text-right">
-            <p className="font-mono font-semibold">
+            <p className="tabular-nums font-semibold">
               মেমো নং: {sale.invoiceNo}
             </p>
             <p>তারিখ: {formatDateBn(sale.date, { withTime: true })}</p>

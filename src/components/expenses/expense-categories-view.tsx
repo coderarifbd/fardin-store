@@ -166,7 +166,7 @@ export function ExpenseCategoriesView({
                 {categories.map((cat) => (
                   <TableRow key={cat.id}>
                     <TableCell className="font-medium">{cat.name}</TableCell>
-                    <TableCell className="text-right font-mono text-sm">
+                    <TableCell className="text-right tabular-nums text-sm">
                       {toBanglaDigits(String(cat.usageCount))} টি
                     </TableCell>
                     <TableCell>

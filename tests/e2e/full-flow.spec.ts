@@ -150,6 +150,10 @@ test.describe.serial("Fardin Store — Full E2E Flow", () => {
     await expect(page.getByRole("heading", { name: "বিক্রয় তালিকা" })).toBeVisible();
     await expect(page.getByRole("columnheader", { name: "লাভ" })).toHaveCount(0);
 
+    // CASHIER cannot export anything (must get 403)
+    const cashierExportRes = await page.request.get("/api/export/products?scope=all");
+    expect(cashierExportRes.status()).toBe(403);
+
     await logout(page);
     await expect(page.getByRole("button", { name: "লগইন করুন" })).toBeVisible();
 
@@ -420,6 +424,18 @@ test.describe.serial("Fardin Store — Full E2E Flow", () => {
     await expect(
       page.getByText(formatBDTBn(afterPnl.netProfit)).first(),
     ).toBeVisible();
+
+    // Verify typography (Noto Sans Bengali + Inter, no monospace) & OWNER Excel exports
+    const bodyFont = await page.evaluate(
+      () => window.getComputedStyle(document.body).fontFamily,
+    );
+    expect(bodyFont).toMatch(/Inter/i);
+    expect(bodyFont).toMatch(/Noto Sans Bengali/i);
+    expect(bodyFont).not.toMatch(/Hind Siliguri|Geist Mono/i);
+
+    const ownerExportRes = await page.request.get("/api/export/products?scope=all");
+    expect(ownerExportRes.status()).toBe(200);
+    expect(ownerExportRes.headers()["content-type"]).toContain("spreadsheetml");
 
     expect(errors, `Unexpected browser errors:\n${errors.join("\n")}`).toEqual(
       [],

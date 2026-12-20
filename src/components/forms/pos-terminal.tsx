@@ -876,7 +876,7 @@ export function PosTerminal({
                   <div className="flex items-center justify-between gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-2.5 py-1.5 text-xs">
                     <span>
                       বর্তমান বাকি:{" "}
-                      <strong className="font-mono text-destructive">
+                      <strong className="tabular-nums text-destructive">
                         {formatBDT(selectedCustomer.balance)}
                       </strong>
                     </span>
@@ -987,7 +987,7 @@ export function PosTerminal({
                             </p>
                           </div>
                           <div className="flex items-center gap-1.5">
-                            <span className="font-mono text-sm font-bold">
+                            <span className="tabular-nums text-sm font-bold">
                               {formatBDTBn(lineNet)}
                             </span>
                             <Button
@@ -1107,7 +1107,7 @@ export function PosTerminal({
               <div className="space-y-2.5 border-t pt-3 text-sm">
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">সাবটোটাল</span>
-                  <span className="font-mono font-medium">
+                  <span className="tabular-nums font-medium">
                     {formatBDTBn(subtotalDec)}
                   </span>
                 </div>
@@ -1130,14 +1130,14 @@ export function PosTerminal({
                     value={invoiceDiscount}
                     onChange={(e) => setInvoiceDiscount(e.target.value)}
                     placeholder="0"
-                    className="h-8 w-32 text-right font-mono"
+                    className="h-8 w-32 text-right tabular-nums"
                     disabled={isPending}
                   />
                 </div>
 
                 <div className="flex items-center justify-between border-t pt-2 text-lg font-bold">
                   <span>সর্বমোট</span>
-                  <span className="font-mono text-primary">
+                  <span className="tabular-nums text-primary">
                     {formatBDTBn(totalDec)}
                   </span>
                 </div>
@@ -1203,7 +1203,7 @@ export function PosTerminal({
                             updatePaymentRow(idx, "amount", e.target.value)
                           }
                           placeholder="0.00"
-                          className="h-8 flex-1 text-right font-mono"
+                          className="h-8 flex-1 text-right tabular-nums"
                           disabled={isPending}
                         />
 
@@ -1227,14 +1227,14 @@ export function PosTerminal({
                 <div className="space-y-1 rounded-lg bg-muted/50 p-2.5 text-sm">
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">গৃহীত</span>
-                    <span className="font-mono font-medium">
+                    <span className="tabular-nums font-medium">
                       {formatBDTBn(paidDec)}
                     </span>
                   </div>
                   {changeDec.gt(0) && (
                     <div className="flex justify-between font-semibold text-emerald-700 dark:text-emerald-400">
                       <span>ফেরত দিতে হবে (Change)</span>
-                      <span className="font-mono">
+                      <span className="tabular-nums">
                         {formatBDTBn(changeDec)}
                       </span>
                     </div>
@@ -1242,7 +1242,7 @@ export function PosTerminal({
                   {dueDec.gt(0) && (
                     <div className="flex justify-between font-semibold text-destructive">
                       <span>বাকি (Due)</span>
-                      <span className="font-mono">{formatBDTBn(dueDec)}</span>
+                      <span className="tabular-nums">{formatBDTBn(dueDec)}</span>
                     </div>
                   )}
                 </div>
@@ -1301,7 +1301,7 @@ export function PosTerminal({
             </DialogTitle>
             <DialogDescription>
               মেমো নং:{" "}
-              <span className="font-mono font-semibold text-foreground">
+              <span className="tabular-nums font-semibold text-foreground">
                 {completedSale?.invoiceNo}
               </span>
             </DialogDescription>

@@ -47,19 +47,19 @@ async function AccountsContent() {
           <CardContent className="grid gap-4 sm:grid-cols-3">
             <div className="rounded-lg border p-3">
               <p className="text-xs text-muted-foreground">আজকের জমা (IN)</p>
-              <p className="mt-1 font-mono text-lg font-bold text-emerald-700 dark:text-emerald-400">
+              <p className="mt-1 tabular-nums text-lg font-bold text-emerald-700 dark:text-emerald-400">
                 {formatBDT(cash.todayIn)}
               </p>
             </div>
             <div className="rounded-lg border p-3">
               <p className="text-xs text-muted-foreground">আজকের প্রদান (OUT)</p>
-              <p className="mt-1 font-mono text-lg font-bold text-destructive">
+              <p className="mt-1 tabular-nums text-lg font-bold text-destructive">
                 {formatBDT(cash.todayOut)}
               </p>
             </div>
             <div className="rounded-lg border p-3">
               <p className="text-xs text-muted-foreground">আজকের নিট ক্যাশ</p>
-              <p className="mt-1 font-mono text-lg font-bold">
+              <p className="mt-1 tabular-nums text-lg font-bold">
                 {formatBDT(cash.todayNet)}
               </p>
             </div>
