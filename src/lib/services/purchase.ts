@@ -837,6 +837,7 @@ export async function cancelPurchase(
         refType: "PURCHASE",
         refId: purchase.id,
         direction: "OUT",
+        status: "POSTED",
       },
     });
 

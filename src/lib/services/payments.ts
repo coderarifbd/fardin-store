@@ -93,28 +93,6 @@ export function allocateFifoInvoices(
   return allocations;
 }
 
-function parseStoredAllocations(raw: unknown): PaymentAllocationItem[] {
-  if (!Array.isArray(raw)) return [];
-  const items: PaymentAllocationItem[] = [];
-  for (const entry of raw) {
-    if (
-      entry &&
-      typeof entry === "object" &&
-      typeof (entry as Record<string, unknown>).invoiceId === "string" &&
-      typeof (entry as Record<string, unknown>).amount === "string"
-    ) {
-      const rec = entry as Record<string, unknown>;
-      items.push({
-        invoiceId: rec.invoiceId as string,
-        invoiceNo:
-          typeof rec.invoiceNo === "string" ? rec.invoiceNo : "",
-        amount: rec.amount as string,
-      });
-    }
-  }
-  return items;
-}
-
 // ---------------------------------------------------------------------------
 // Receive Customer Payment (বাকি আদায়)
 // ---------------------------------------------------------------------------
@@ -256,11 +234,20 @@ export async function receiveCustomerPayment(
         refId: singleSaleRef,
         partyType: "CUSTOMER",
         partyId: customer.id,
-        allocations: allocations as unknown as object,
         note: noteText,
         createdById: actor.id,
       },
     });
+
+    if (allocations.length > 0) {
+      await tx.paymentAllocation.createMany({
+        data: allocations.map((a) => ({
+          transactionId: txn.id,
+          saleId: a.invoiceId,
+          amount: a.amount,
+        })),
+      });
+    }
 
     await writeAuditLog(tx, {
       userId: actor.id,
@@ -433,11 +420,20 @@ export async function paySupplier(
         refId: singlePurRef,
         partyType: "SUPPLIER",
         partyId: supplier.id,
-        allocations: allocations as unknown as object,
         note: noteText,
         createdById: actor.id,
       },
     });
+
+    if (allocations.length > 0) {
+      await tx.paymentAllocation.createMany({
+        data: allocations.map((a) => ({
+          transactionId: txn.id,
+          purchaseId: a.invoiceId,
+          amount: a.amount,
+        })),
+      });
+    }
 
     await writeAuditLog(tx, {
       userId: actor.id,
@@ -497,6 +493,7 @@ export async function cancelPayment(
       where: { id: input.transactionId },
       include: {
         account: { select: { id: true, balance: true } },
+        allocations: true,
       },
     });
 
@@ -514,13 +511,15 @@ export async function cancelPayment(
     }
 
     const amount = round2(txn.amount);
-    const allocations = parseStoredAllocations(txn.allocations);
+    const cancelledAt = dhakaNow();
 
     // Mark original transaction CANCELLED
     await tx.transaction.update({
       where: { id: txn.id },
       data: {
         status: "CANCELLED",
+        cancelledAt,
+        cancelReason: reason,
         note: txn.note
           ? `${txn.note} [বাতিল: ${reason}]`
           : `[বাতিল: ${reason}]`,
@@ -535,15 +534,17 @@ export async function cancelPayment(
         data: { balance: nextAccBalance.toFixed(2) },
       });
 
-      // Reverse transaction
+      // Reverse transaction record (status CANCELLED so POSTED-only sums never double-subtract)
       await tx.transaction.create({
         data: {
           accountId: txn.accountId,
-          date: dhakaNow(),
+          date: cancelledAt,
           direction: "OUT",
           amount: amount.toFixed(2),
           category: "REFUND",
-          status: "POSTED",
+          status: "CANCELLED",
+          cancelledAt,
+          cancelReason: reason,
           refType: "PAYMENT_CANCEL",
           refId: txn.id,
           partyType: "CUSTOMER",
@@ -569,9 +570,10 @@ export async function cancelPayment(
       }
 
       // Restore allocated sales' paid & due
-      for (const alloc of allocations) {
+      for (const alloc of txn.allocations) {
+        if (!alloc.saleId) continue;
         const sale = await tx.sale.findUnique({
-          where: { id: alloc.invoiceId },
+          where: { id: alloc.saleId },
           select: { id: true, paid: true, due: true, total: true },
         });
         if (!sale) continue;
@@ -600,11 +602,13 @@ export async function cancelPayment(
       await tx.transaction.create({
         data: {
           accountId: txn.accountId,
-          date: dhakaNow(),
+          date: cancelledAt,
           direction: "IN",
           amount: amount.toFixed(2),
           category: "REFUND",
-          status: "POSTED",
+          status: "CANCELLED",
+          cancelledAt,
+          cancelReason: reason,
           refType: "PAYMENT_CANCEL",
           refId: txn.id,
           partyType: "SUPPLIER",
@@ -630,9 +634,10 @@ export async function cancelPayment(
       }
 
       // Restore allocated purchases' paid & due
-      for (const alloc of allocations) {
+      for (const alloc of txn.allocations) {
+        if (!alloc.purchaseId) continue;
         const purchase = await tx.purchase.findUnique({
-          where: { id: alloc.invoiceId },
+          where: { id: alloc.purchaseId },
           select: { id: true, paid: true, due: true, total: true },
         });
         if (!purchase) continue;
@@ -827,6 +832,12 @@ export async function getPartyRecentPayments(
     include: {
       account: { select: { name: true } },
       createdBy: { select: { name: true } },
+      allocations: {
+        include: {
+          sale: { select: { invoiceNo: true } },
+          purchase: { select: { invoiceNo: true } },
+        },
+      },
     },
     orderBy: [{ date: "desc" }, { createdAt: "desc" }],
     take: 25,
@@ -835,6 +846,14 @@ export async function getPartyRecentPayments(
   return txns.map((t) => {
     const amt = round2(t.amount);
     const curDue = round2(partyInfo.balance);
+    const mappedAllocs: PaymentAllocationItem[] = t.allocations
+      .map((a) => ({
+        invoiceId: a.saleId ?? a.purchaseId ?? a.id,
+        invoiceNo: a.sale?.invoiceNo ?? a.purchase?.invoiceNo ?? "",
+        amount: round2(a.amount).toFixed(2),
+      }))
+      .filter((a) => a.invoiceNo !== "");
+
     return {
       id: t.id,
       partyType,
@@ -848,7 +867,7 @@ export async function getPartyRecentPayments(
       previousDue: round2(add(curDue, amt)).toFixed(2),
       remainingDue: curDue.toFixed(2),
       status: t.status,
-      allocations: parseStoredAllocations(t.allocations),
+      allocations: mappedAllocs,
       note: t.note,
       createdByName: t.createdBy.name,
     };

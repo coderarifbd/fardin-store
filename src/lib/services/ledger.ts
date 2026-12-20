@@ -157,6 +157,7 @@ export async function getCustomerLedger(
       where: {
         partyType: "CUSTOMER",
         partyId: customerId,
+        status: "POSTED",
         date: { lte: range.end },
       },
       select: {
@@ -251,6 +252,7 @@ export async function getSupplierLedger(
       where: {
         partyType: "SUPPLIER",
         partyId: supplierId,
+        status: "POSTED",
         date: { lte: range.end },
       },
       select: {

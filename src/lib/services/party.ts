@@ -134,7 +134,12 @@ export async function getSupplierDetail(
       _sum: { total: true },
     }),
     db.transaction.aggregate({
-      where: { partyType: "SUPPLIER", partyId: id, direction: "OUT" },
+      where: {
+        partyType: "SUPPLIER",
+        partyId: id,
+        direction: "OUT",
+        status: "POSTED",
+      },
       _sum: { amount: true },
     }),
     getSupplierLedger(id, range),
@@ -355,7 +360,12 @@ export async function getCustomerDetail(
       _sum: { total: true },
     }),
     db.transaction.aggregate({
-      where: { partyType: "CUSTOMER", partyId: id, direction: "IN" },
+      where: {
+        partyType: "CUSTOMER",
+        partyId: id,
+        direction: "IN",
+        status: "POSTED",
+      },
       _sum: { amount: true },
     }),
     getCustomerLedger(id, range),

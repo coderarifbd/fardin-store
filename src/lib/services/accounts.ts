@@ -57,6 +57,7 @@ export async function listAccountsWithTodaySummary(): Promise<
     db.transaction.groupBy({
       by: ["accountId", "direction"],
       where: {
+        status: "POSTED",
         date: { gte: today.start, lte: today.end },
       },
       _sum: { amount: true },
@@ -117,6 +118,7 @@ export async function getTodayCashSummary(): Promise<TodayCashSummary> {
     by: ["direction"],
     where: {
       accountId: { in: cashAccounts.map((a) => a.id) },
+      status: "POSTED",
       date: { gte: today.start, lte: today.end },
     },
     _sum: { amount: true },
@@ -183,6 +185,7 @@ export async function getAccountDetail(
       by: ["direction"],
       where: {
         accountId,
+        status: "POSTED",
         date: { lt: range.start },
       },
       _sum: { amount: true },
@@ -191,6 +194,7 @@ export async function getAccountDetail(
       where: {
         accountId,
         date: { gte: range.start, lte: range.end },
+        NOT: { refType: "PAYMENT_CANCEL" },
       },
       include: {
         createdBy: { select: { name: true } },
@@ -305,12 +309,14 @@ export async function getAccountDetail(
   const rows: AccountLedgerRow[] = txns.map((t) => {
     const amt = round2(t.amount);
     const isIn = t.direction === "IN";
-    if (isIn) {
-      totalIn = add(totalIn, amt);
-      running = round2(add(running, amt));
-    } else {
-      totalOut = add(totalOut, amt);
-      running = round2(sub(running, amt));
+    if (t.status === "POSTED") {
+      if (isIn) {
+        totalIn = add(totalIn, amt);
+        running = round2(add(running, amt));
+      } else {
+        totalOut = add(totalOut, amt);
+        running = round2(sub(running, amt));
+      }
     }
 
     let partyName: string | null = null;
@@ -790,6 +796,7 @@ export async function checkBalanceIntegrity(
     }),
     prismaClient.transaction.groupBy({
       by: ["accountId", "direction"],
+      where: { status: "POSTED" },
       _sum: { amount: true },
     }),
     prismaClient.customer.findMany({
@@ -805,7 +812,7 @@ export async function checkBalanceIntegrity(
       select: { total: true, sale: { select: { customerId: true } } },
     }),
     prismaClient.transaction.findMany({
-      where: { partyType: "CUSTOMER", partyId: { not: null } },
+      where: { partyType: "CUSTOMER", partyId: { not: null }, status: "POSTED" },
       select: { partyId: true, direction: true, amount: true },
     }),
     prismaClient.supplier.findMany({
@@ -821,7 +828,7 @@ export async function checkBalanceIntegrity(
       select: { total: true, purchase: { select: { supplierId: true } } },
     }),
     prismaClient.transaction.findMany({
-      where: { partyType: "SUPPLIER", partyId: { not: null } },
+      where: { partyType: "SUPPLIER", partyId: { not: null }, status: "POSTED" },
       select: { partyId: true, direction: true, amount: true },
     }),
   ]);

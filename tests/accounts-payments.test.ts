@@ -99,6 +99,13 @@ function createFinanceMockDb(options?: {
     purchaseReturns: [] as Array<{ total: string; purchase: { supplierId: string } }>,
     expenseCategories: new Map<string, { id: string; name: string }>(),
     expenses: [] as Array<Record<string, unknown>>,
+    paymentAllocations: [] as Array<{
+      id: string;
+      transactionId: string;
+      saleId: string | null;
+      purchaseId: string | null;
+      amount: string;
+    }>,
     transactions: [] as Array<{
       id: string;
       accountId: string;
@@ -107,11 +114,12 @@ function createFinanceMockDb(options?: {
       amount: string;
       category: string;
       status: "POSTED" | "CANCELLED";
+      cancelledAt?: Date | null;
+      cancelReason?: string | null;
       refType: string | null;
       refId: string | null;
       partyType: "CUSTOMER" | "SUPPLIER" | null;
       partyId: string | null;
-      allocations?: unknown;
       note: string | null;
       createdById: string;
     }>,
@@ -225,11 +233,27 @@ function createFinanceMockDb(options?: {
         return row;
       }),
     },
+    paymentAllocation: {
+      createMany: vi.fn().mockImplementation(async ({ data }) => {
+        for (const item of data) {
+          state.paymentAllocations.push({
+            id: `palloc-${idSeq++}`,
+            transactionId: item.transactionId,
+            saleId: item.saleId ?? null,
+            purchaseId: item.purchaseId ?? null,
+            amount: item.amount,
+          });
+        }
+        return { count: data.length };
+      }),
+    },
     transaction: {
       create: vi.fn().mockImplementation(async ({ data }) => {
         const row = {
           id: `txn-${idSeq++}`,
           status: "POSTED" as const,
+          cancelledAt: null,
+          cancelReason: null,
           refType: null,
           refId: null,
           partyType: null,
@@ -246,10 +270,14 @@ function createFinanceMockDb(options?: {
         return {
           ...t,
           account: state.accounts.get(t.accountId),
+          allocations: state.paymentAllocations.filter(
+            (a) => a.transactionId === t.id,
+          ),
         };
       }),
       findMany: vi.fn().mockImplementation(async ({ where }) => {
         return state.transactions.filter((t) => {
+          if (where?.status && t.status !== where.status) return false;
           if (where?.partyType && t.partyType !== where.partyType) return false;
           if (where?.partyId?.not === null && t.partyId === null) return false;
           return true;
@@ -259,13 +287,16 @@ function createFinanceMockDb(options?: {
         const t = state.transactions.find((x) => x.id === where.id);
         if (t) {
           if (data.status !== undefined) t.status = data.status;
+          if (data.cancelledAt !== undefined) t.cancelledAt = data.cancelledAt;
+          if (data.cancelReason !== undefined) t.cancelReason = data.cancelReason;
           if (data.note !== undefined) t.note = data.note;
         }
         return t;
       }),
-      groupBy: vi.fn().mockImplementation(async () => {
+      groupBy: vi.fn().mockImplementation(async ({ where } = {}) => {
         const map = new Map<string, { accountId: string; direction: "IN" | "OUT"; sum: Decimal }>();
         for (const t of state.transactions) {
+          if (where?.status && t.status !== where.status) continue;
           const key = `${t.accountId}::${t.direction}`;
           const prev = map.get(key) ?? {
             accountId: t.accountId,

@@ -720,6 +720,7 @@ export async function cancelSale(
         refType: "SALE",
         refId: sale.id,
         direction: "IN",
+        status: "POSTED",
       },
     });
 
@@ -1216,6 +1217,7 @@ export async function getSaleDetail(
         refType: "SALE",
         refId: sale.id,
         direction: "IN",
+        status: "POSTED",
       },
       include: { account: { select: { name: true } } },
       orderBy: { createdAt: "asc" },
@@ -1226,6 +1228,7 @@ export async function getSaleDetail(
             refType: "SALE_RETURN",
             refId: { in: returnIds },
             direction: "OUT",
+            status: "POSTED",
           },
           include: { account: { select: { name: true } } },
         })

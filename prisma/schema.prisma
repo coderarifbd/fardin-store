@@ -275,11 +275,12 @@ model Purchase {
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
-  supplier  Supplier         @relation(fields: [supplierId], references: [id], onDelete: Restrict)
-  account   Account?         @relation(fields: [accountId], references: [id], onDelete: Restrict)
-  createdBy User             @relation(fields: [createdById], references: [id], onDelete: Restrict)
-  items     PurchaseItem[]
-  returns   PurchaseReturn[]
+  supplier           Supplier            @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  account            Account?            @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  createdBy          User                @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  items              PurchaseItem[]
+  returns            PurchaseReturn[]
+  paymentAllocations PaymentAllocation[]
 
   @@index([date])
   @@map("purchases")
@@ -325,10 +326,11 @@ model Sale {
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
-  customer  Customer     @relation(fields: [customerId], references: [id], onDelete: Restrict)
-  createdBy User         @relation(fields: [createdById], references: [id], onDelete: Restrict)
-  items     SaleItem[]
-  returns   SaleReturn[]
+  customer           Customer            @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  createdBy          User                @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  items              SaleItem[]
+  returns            SaleReturn[]
+  paymentAllocations PaymentAllocation[]
 
   @@index([date])
   @@map("sales")
@@ -469,28 +471,47 @@ model Account {
 }
 
 model Transaction {
-  id          String       @id @default(cuid())
-  accountId   String
-  date        DateTime
-  direction   TxnDirection
-  amount      Decimal      @db.Decimal(14, 2)
-  category    TxnCategory
-  status      DocStatus    @default(POSTED)
-  refType     String?
-  refId       String?
-  partyType   PartyType?
-  partyId     String?
-  allocations Json?
-  note        String?
-  createdById String
-  createdAt   DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
+  id           String       @id @default(cuid())
+  accountId    String
+  date         DateTime
+  direction    TxnDirection
+  amount       Decimal      @db.Decimal(14, 2)
+  category     TxnCategory
+  status       DocStatus    @default(POSTED)
+  cancelledAt  DateTime?
+  cancelReason String?
+  refType      String?
+  refId        String?
+  partyType    PartyType?
+  partyId      String?
+  note         String?
+  createdById  String
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
 
-  account   Account @relation(fields: [accountId], references: [id], onDelete: Restrict)
-  createdBy User    @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  account     Account             @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  createdBy   User                @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  allocations PaymentAllocation[]
 
   @@index([accountId, date])
   @@map("transactions")
+}
+
+model PaymentAllocation {
+  id            String   @id @default(cuid())
+  transactionId String
+  saleId        String?
+  purchaseId    String?
+  amount        Decimal  @db.Decimal(14, 2)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  transaction Transaction @relation(fields: [transactionId], references: [id], onDelete: Restrict)
+  sale        Sale?       @relation(fields: [saleId], references: [id], onDelete: Restrict)
+  purchase    Purchase?   @relation(fields: [purchaseId], references: [id], onDelete: Restrict)
+
+  @@index([transactionId])
+  @@map("payment_allocations")
 }
 
 model ExpenseCategory {
