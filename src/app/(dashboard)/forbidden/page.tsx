@@ -1,6 +1,5 @@
-import Link from "next/link";
 import { ShieldAlert } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { LinkButton } from "@/components/ui/link-button";
 import {
   Card,
   CardContent,
@@ -25,7 +24,7 @@ export default function ForbiddenPage() {
         <p className="text-sm text-muted-foreground">
           এই পেজটি দেখার অনুমতি আপনার নেই।
         </p>
-        <Button render={<Link href="/" />}>ড্যাশবোর্ডে ফিরে যান</Button>
+        <LinkButton href="/">ড্যাশবোর্ডে ফিরে যান</LinkButton>
       </CardContent>
     </Card>
   );

@@ -23,6 +23,7 @@ import { toast } from "sonner";
 import { toggleProductActiveAction } from "@/actions/product";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { LinkButton } from "@/components/ui/link-button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
@@ -231,26 +232,26 @@ export function ProductsTable({
           const p = row.original;
           return (
             <div className="flex justify-end gap-1">
-              <Button
+              <LinkButton
                 variant="outline"
                 size="sm"
-                render={<Link href={`/products/${p.id}`} />}
+                href={`/products/${p.id}`}
                 title="বিস্তারিত দেখুন"
               >
                 <Eye className="size-3.5" />
                 <span className="hidden xl:inline">দেখুন</span>
-              </Button>
+              </LinkButton>
               {canManage && (
                 <>
-                  <Button
+                  <LinkButton
                     variant="outline"
                     size="sm"
-                    render={<Link href={`/products/${p.id}/edit`} />}
+                    href={`/products/${p.id}/edit`}
                     title="সম্পাদনা করুন"
                   >
                     <Pencil className="size-3.5" />
                     <span className="hidden xl:inline">এডিট</span>
-                  </Button>
+                  </LinkButton>
                   <Button
                     type="button"
                     variant="outline"
@@ -311,34 +312,34 @@ export function ProductsTable({
 
         {canManage && (
           <div className="flex flex-wrap gap-2">
-            <Button
+            <LinkButton
               variant="outline"
               size="sm"
-              render={<Link href="/products/categories" />}
+              href="/products/categories"
             >
               <FolderTree className="mr-1.5 size-4" />
               ক্যাটাগরি
-            </Button>
-            <Button
+            </LinkButton>
+            <LinkButton
               variant="outline"
               size="sm"
-              render={<Link href="/products/brands" />}
+              href="/products/brands"
             >
               <Tag className="mr-1.5 size-4" />
               ব্র্যান্ড
-            </Button>
-            <Button
+            </LinkButton>
+            <LinkButton
               variant="outline"
               size="sm"
-              render={<Link href="/settings/units" />}
+              href="/settings/units"
             >
               <Ruler className="mr-1.5 size-4" />
               ইউনিট
-            </Button>
-            <Button render={<Link href="/products/new" />}>
+            </LinkButton>
+            <LinkButton href="/products/new">
               <Plus className="mr-1.5 size-4" />
               নতুন প্রোডাক্ট
-            </Button>
+            </LinkButton>
           </div>
         )}
       </div>

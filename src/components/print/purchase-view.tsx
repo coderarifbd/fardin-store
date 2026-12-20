@@ -18,6 +18,7 @@ import {
 } from "@/actions/purchase";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { LinkButton } from "@/components/ui/link-button";
 import {
   Card,
   CardContent,
@@ -146,13 +147,14 @@ export function PurchaseView({ purchase, shop }: PurchaseViewProps) {
       {/* Screen Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between print:hidden">
         <div className="flex items-center gap-2">
-          <Button
+          <LinkButton
             variant="ghost"
             size="icon"
-            render={<Link href="/purchases" aria-label="ক্রয় তালিকায় ফিরুন" />}
+            href="/purchases"
+            aria-label="ক্রয় তালিকায় ফিরুন"
           >
             <ArrowLeft className="size-4" />
-          </Button>
+          </LinkButton>
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="font-mono text-2xl font-bold tracking-tight">
@@ -188,13 +190,13 @@ export function PurchaseView({ purchase, shop }: PurchaseViewProps) {
         <div className="flex flex-wrap gap-2">
           {purchase.status === "DRAFT" && (
             <>
-              <Button
+              <LinkButton
                 variant="outline"
-                render={<Link href={`/purchases/${purchase.id}/edit`} />}
+                href={`/purchases/${purchase.id}/edit`}
               >
                 <Pencil className="mr-1.5 size-4" />
                 সম্পাদনা
-              </Button>
+              </LinkButton>
               <Button
                 type="button"
                 onClick={handlePostDraft}

@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -14,6 +13,7 @@ import {
 } from "@/actions/catalog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { LinkButton } from "@/components/ui/link-button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Dialog,
@@ -97,13 +97,14 @@ export function CategoriesTable({ categories }: CategoriesTableProps) {
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-2">
-          <Button
+          <LinkButton
             variant="ghost"
             size="icon"
-            render={<Link href="/products" aria-label="প্রোডাক্ট তালিকায় ফিরুন" />}
+            href="/products"
+            aria-label="প্রোডাক্ট তালিকায় ফিরুন"
           >
             <ArrowLeft className="size-4" />
-          </Button>
+          </LinkButton>
           <div>
             <h1 className="text-2xl font-bold tracking-tight">ক্যাটাগরি</h1>
             <p className="text-sm text-muted-foreground">

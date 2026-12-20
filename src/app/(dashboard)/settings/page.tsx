@@ -1,7 +1,6 @@
 import { Suspense } from "react";
-import Link from "next/link";
 import { ArrowRight, Ruler, Settings } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { LinkButton } from "@/components/ui/link-button";
 import {
   Card,
   CardContent,
@@ -35,10 +34,10 @@ async function SettingsContent() {
             </div>
           </CardHeader>
           <CardContent>
-            <Button render={<Link href="/settings/units" />}>
+            <LinkButton href="/settings/units">
               ইউনিট দেখুন
               <ArrowRight className="ml-1.5 size-4" />
-            </Button>
+            </LinkButton>
           </CardContent>
         </Card>
 

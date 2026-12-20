@@ -17,6 +17,7 @@ import {
 import { PartyFormDialog } from "@/components/forms/party-form-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { LinkButton } from "@/components/ui/link-button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
@@ -216,15 +217,15 @@ export function PartiesTable({
           const p = row.original;
           return (
             <div className="flex justify-end gap-1">
-              <Button
+              <LinkButton
                 variant="outline"
                 size="sm"
-                render={<Link href={`${basePath}/${p.id}`} />}
+                href={`${basePath}/${p.id}`}
                 title="লেজার ও বিস্তারিত দেখুন"
               >
                 <Eye className="size-3.5" />
                 <span className="hidden lg:inline">লেজার</span>
-              </Button>
+              </LinkButton>
               {canEdit && (
                 <>
                   <Button

@@ -11,6 +11,7 @@ import {
 import { Calendar, Eye, Pencil, Plus, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { LinkButton } from "@/components/ui/link-button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
@@ -231,24 +232,24 @@ export function PurchasesTable({
         header: () => <span className="block text-right">অ্যাকশন</span>,
         cell: ({ row }) => (
           <div className="flex justify-end gap-1">
-            <Button
+            <LinkButton
               variant="outline"
               size="sm"
-              render={<Link href={`/purchases/${row.original.id}`} />}
+              href={`/purchases/${row.original.id}`}
               title="বিস্তারিত দেখুন"
             >
               <Eye className="size-3.5" />
               <span className="hidden lg:inline">দেখুন</span>
-            </Button>
+            </LinkButton>
             {row.original.status === "DRAFT" && (
-              <Button
+              <LinkButton
                 variant="outline"
                 size="sm"
-                render={<Link href={`/purchases/${row.original.id}/edit`} />}
+                href={`/purchases/${row.original.id}/edit`}
                 title="খসড়া সম্পাদনা"
               >
                 <Pencil className="size-3.5" />
-              </Button>
+              </LinkButton>
             )}
           </div>
         ),
@@ -280,13 +281,13 @@ export function PurchasesTable({
           </p>
         </div>
 
-        <Button
-          render={<Link href="/purchases/new" />}
+        <LinkButton
+          href="/purchases/new"
           className="w-full sm:w-auto"
         >
           <Plus className="mr-1.5 size-4" />
           নতুন ক্রয়
-        </Button>
+        </LinkButton>
       </div>
 
       <Card>

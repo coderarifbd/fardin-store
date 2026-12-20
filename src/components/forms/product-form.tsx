@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo, useTransition } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Controller, useFieldArray, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -10,6 +9,7 @@ import { toast } from "sonner";
 import { createProductAction, updateProductAction } from "@/actions/product";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { LinkButton } from "@/components/ui/link-button";
 import {
   Card,
   CardContent,
@@ -360,18 +360,14 @@ export function ProductForm({
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-6" noValidate>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-2">
-          <Button
+          <LinkButton
             variant="ghost"
             size="icon"
-            render={
-              <Link
-                href={mode === "edit" && product ? `/products/${product.id}` : "/products"}
-                aria-label="ফিরে যান"
-              />
-            }
+            href={mode === "edit" && product ? `/products/${product.id}` : "/products"}
+            aria-label="ফিরে যান"
           >
             <ArrowLeft className="size-4" />
-          </Button>
+          </LinkButton>
           <div>
             <h1 className="text-2xl font-bold tracking-tight">
               {mode === "edit" ? "প্রোডাক্ট সম্পাদনা" : "নতুন প্রোডাক্ট"}
@@ -385,17 +381,12 @@ export function ProductForm({
         </div>
 
         <div className="flex gap-2">
-          <Button
-            type="button"
+          <LinkButton
             variant="outline"
-            render={
-              <Link
-                href={mode === "edit" && product ? `/products/${product.id}` : "/products"}
-              />
-            }
+            href={mode === "edit" && product ? `/products/${product.id}` : "/products"}
           >
             বাতিল
-          </Button>
+          </LinkButton>
           <Button type="submit" disabled={isPending}>
             {isPending ? (
               <>

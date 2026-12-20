@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo, useRef, useState, useTransition } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Decimal from "decimal.js";
 import {
@@ -21,6 +20,7 @@ import {
 import { QuickSupplier } from "@/components/forms/quick-supplier";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { LinkButton } from "@/components/ui/link-button";
 import {
   Card,
   CardContent,
@@ -429,18 +429,14 @@ export function PurchaseForm({
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-2">
-          <Button
+          <LinkButton
             variant="ghost"
             size="icon"
-            render={
-              <Link
-                href={mode === "edit" && draft ? `/purchases/${draft.id}` : "/purchases"}
-                aria-label="ফিরে যান"
-              />
-            }
+            href={mode === "edit" && draft ? `/purchases/${draft.id}` : "/purchases"}
+            aria-label="ফিরে যান"
           >
             <ArrowLeft className="size-4" />
-          </Button>
+          </LinkButton>
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-2xl font-bold tracking-tight">

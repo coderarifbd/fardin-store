@@ -1,11 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Banknote, Calendar, Printer } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { LinkButton } from "@/components/ui/link-button";
 import {
   Card,
   CardContent,
@@ -106,13 +106,14 @@ export function PartyStatement({
       {/* Screen Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between print:hidden">
         <div className="flex items-center gap-2">
-          <Button
+          <LinkButton
             variant="ghost"
             size="icon"
-            render={<Link href={basePath} aria-label="তালিকায় ফিরুন" />}
+            href={basePath}
+            aria-label="তালিকায় ফিরুন"
           >
             <ArrowLeft className="size-4" />
-          </Button>
+          </LinkButton>
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-2xl font-bold tracking-tight">

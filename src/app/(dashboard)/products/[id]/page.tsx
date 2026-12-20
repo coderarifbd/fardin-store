@@ -1,9 +1,8 @@
 import { Suspense } from "react";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, Pencil } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { LinkButton } from "@/components/ui/link-button";
 import {
   Card,
   CardContent,
@@ -58,13 +57,14 @@ async function ProductDetailContent({ params }: ProductDetailPageProps) {
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-2">
-          <Button
+          <LinkButton
             variant="ghost"
             size="icon"
-            render={<Link href="/products" aria-label="প্রোডাক্ট তালিকায় ফিরুন" />}
+            href="/products"
+            aria-label="প্রোডাক্ট তালিকায় ফিরুন"
           >
             <ArrowLeft className="size-4" />
-          </Button>
+          </LinkButton>
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-2xl font-bold tracking-tight">
@@ -84,10 +84,10 @@ async function ProductDetailContent({ params }: ProductDetailPageProps) {
         </div>
 
         {canEdit && (
-          <Button render={<Link href={`/products/${product.id}/edit`} />}>
+          <LinkButton href={`/products/${product.id}/edit`}>
             <Pencil className="mr-1.5 size-4" />
             সম্পাদনা করুন
-          </Button>
+          </LinkButton>
         )}
       </div>
 
