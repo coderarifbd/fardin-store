@@ -238,8 +238,26 @@ test.describe.serial("Fardin Store — Full E2E Flow", () => {
 
     const purRow = page.locator("tbody tr").first();
     await expect(purRow).toContainText(PRODUCT_NAME_BN);
+    // Adding 1 coil @ 1800 must auto-fill paid = 1800.00 ("সম্পূর্ণ পরিশোধ")
+    await expect(page.locator("#pur-paid")).toHaveValue("1800.00");
+    await expect(page.getByText("সম্পূর্ণ পরিশোধ")).toBeVisible();
+
+    // Typing 300 stops auto-sync, so changing qty to 2 keeps 300
+    await page.locator("#pur-paid").fill("300");
+    await expect(page.getByText(/বাকি থাকবে/)).toBeVisible();
     await purRow.locator('input:not([type="hidden"])').nth(0).fill("2");
+    await expect(page.locator("#pur-paid")).toHaveValue("300");
+
+    // Clicking "পুরো বিল" resets paid to 3600.00 and re-enables auto-sync
+    await page.getByRole("button", { name: "পুরো বিল" }).click();
+    await expect(page.locator("#pur-paid")).toHaveValue("3600.00");
+    await expect(page.getByText("সম্পূর্ণ পরিশোধ")).toBeVisible();
+
+    // Adding transport 200 auto-updates paid to 3800.00
     await page.locator("#pur-transport").fill("200");
+    await expect(page.locator("#pur-paid")).toHaveValue("3800.00");
+
+    // Now manually set paid = 2000 so supplier due = 1800 for subsequent supplier payment test
     await page.locator("#pur-paid").fill("2000");
 
     await page.getByRole("button", { name: "সেভ ও পোস্ট" }).click();
@@ -280,7 +298,19 @@ test.describe.serial("Fardin Store — Full E2E Flow", () => {
     await expect(cartLines).toHaveCount(2);
     await cartLines.nth(1).locator('input:not([type="hidden"])').nth(0).fill("15");
 
-    await page.getByRole("button", { name: "পূর্ণ টাকা" }).click();
+    // Payment must auto-fill to grand total 2380.00 with "সম্পূর্ণ পরিশোধ"
+    const posPayInput = page.locator('input[placeholder="0.00"]').last();
+    await expect(posPayInput).toHaveValue("2380.00");
+    await expect(page.getByText("সম্পূর্ণ পরিশোধ")).toBeVisible();
+
+    // Lowering payment for walk-in blocks sale & shows warning; "পুরো বিল" restores 2380.00
+    await posPayInput.fill("1000");
+    await expect(
+      page.getByText(/সাধারণ ক্রেতার কাছে বাকি বিক্রি করা যাবে না/),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "পুরো বিল" }).click();
+    await expect(posPayInput).toHaveValue("2380.00");
+
     await page.getByRole("button", { name: /বিক্রয় সম্পন্ন করুন/ }).click();
 
     await expect(page.getByText("বিক্রয় সম্পন্ন হয়েছে!")).toBeVisible({

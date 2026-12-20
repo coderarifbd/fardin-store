@@ -58,6 +58,7 @@ import {
   toBanglaDigits,
   toDec,
 } from "@/lib/money";
+import { syncPaidOnTotalChange } from "@/lib/paid-sync";
 import type {
   PurchaseDetailData,
   PurchaseFormAccountOption,
@@ -123,9 +124,14 @@ export function PurchaseForm({
   const [transportCost, setTransportCost] = useState(
     draft && !toDec(draft.transportCost).isZero() ? draft.transportCost : "",
   );
-  const [paid, setPaid] = useState(
-    draft && !toDec(draft.paid).isZero() ? draft.paid : "",
+  // If editing a draft with an intentional partial payment (due > 0), start with manual mode
+  const [paidEdited, setPaidEdited] = useState<boolean>(() =>
+    Boolean(draft && toDec(draft.due).gt(0)),
   );
+  const [manualPaid, setManualPaid] = useState<string>(() =>
+    draft && toDec(draft.due).gt(0) ? draft.paid : "",
+  );
+  const [cappedNote, setCappedNote] = useState<string | null>(null);
   const [accountId, setAccountId] = useState(
     draft?.accountId ??
       accounts.find((a) => a.type === "CASH")?.id ??
@@ -330,9 +336,50 @@ export function PurchaseForm({
 
   const discountDec = round2(safeDec(discount));
   const transportDec = round2(safeDec(transportCost));
-  const totalDec = round2(add(sub(subtotalDec, discountDec), transportDec));
+  const totalDec = Decimal.max(
+    0,
+    round2(add(sub(subtotalDec, discountDec), transportDec)),
+  );
+  const totalStr = totalDec.toFixed(2);
+
+  // Cap manually typed paid if grand total drops below it
+  const [prevTotalStr, setPrevTotalStr] = useState(totalStr);
+  if (totalStr !== prevTotalStr) {
+    setPrevTotalStr(totalStr);
+    if (paidEdited) {
+      const synced = syncPaidOnTotalChange({
+        paidEdited: true,
+        currentPaid: manualPaid,
+        prevTotal: prevTotalStr,
+        nextTotal: totalStr,
+      });
+      if (synced.capped) {
+        setManualPaid(synced.paid);
+        setCappedNote(synced.cappedNote);
+      }
+    }
+  }
+
+  // When not manually edited, paid always stays in sync with grand total
+  const paid = paidEdited
+    ? manualPaid
+    : totalDec.gt(0)
+      ? totalStr
+      : "";
   const paidDec = round2(safeDec(paid));
-  const dueDec = round2(sub(totalDec, paidDec));
+  const dueDec = Decimal.max(0, round2(sub(totalDec, paidDec)));
+
+  const handlePaidChange = (value: string) => {
+    setPaidEdited(true);
+    setManualPaid(value);
+    setCappedNote(null);
+  };
+
+  const handleFullBill = () => {
+    setPaidEdited(false);
+    setManualPaid("");
+    setCappedNote(null);
+  };
 
   const selectedSupplier = suppliers.find((s) => s.id === supplierId);
   const selectedAccount = accounts.find((a) => a.id === accountId);
@@ -777,18 +824,43 @@ export function PurchaseForm({
           <CardContent className="space-y-4">
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
-                <Label htmlFor="pur-paid">পরিশোধের পরিমাণ (৳)</Label>
+                <div className="flex items-center justify-between gap-2">
+                  <Label htmlFor="pur-paid">পরিশোধের পরিমাণ (৳)</Label>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    onClick={handleFullBill}
+                    disabled={isPending || totalDec.isZero()}
+                  >
+                    পুরো বিল
+                  </Button>
+                </div>
                 <Input
                   id="pur-paid"
                   inputMode="decimal"
                   value={paid}
-                  onChange={(e) => setPaid(e.target.value)}
+                  onChange={(e) => handlePaidChange(e.target.value)}
                   placeholder="0.00"
                   disabled={isPending}
+                  className="tabular-nums"
                 />
-                {paidDec.gt(totalDec) && (
+                {paidDec.gt(totalDec) ? (
                   <p className="text-xs text-destructive">
                     পরিশোধ মোট মূল্যের চেয়ে বেশি হতে পারবে না
+                  </p>
+                ) : totalDec.gt(0) && dueDec.gt(0) ? (
+                  <p className="text-xs font-medium text-destructive tabular-nums">
+                    বাকি থাকবে {formatBDT(dueDec)}
+                  </p>
+                ) : totalDec.gt(0) ? (
+                  <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                    সম্পূর্ণ পরিশোধ
+                  </p>
+                ) : null}
+                {cappedNote && (
+                  <p className="text-xs text-amber-700 dark:text-amber-400">
+                    {cappedNote}
                   </p>
                 )}
               </div>

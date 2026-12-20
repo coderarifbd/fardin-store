@@ -57,6 +57,7 @@ import {
   toBanglaDigits,
   toDec,
 } from "@/lib/money";
+import { capPaymentRowsToTotal } from "@/lib/paid-sync";
 import type {
   CreatedSaleMemoData,
   PosAccountOption,
@@ -88,6 +89,7 @@ interface PersistedPosState {
   customerId: string;
   invoiceDiscount: string;
   payments: PaymentRow[];
+  paidEdited?: boolean;
   note: string;
 }
 
@@ -149,6 +151,8 @@ export function PosTerminal({
       ? [{ key: "pay-0", accountId: defaultCashAccount.id, amount: "" }]
       : [],
   );
+  const [paidEdited, setPaidEdited] = useState(false);
+  const [cappedNote, setCappedNote] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [hydrated, setHydrated] = useState(false);
 
@@ -213,6 +217,9 @@ export function PosTerminal({
             );
             if (validPays.length > 0) setPayments(validPays);
           }
+          if (typeof parsed.paidEdited === "boolean") {
+            setPaidEdited(parsed.paidEdited);
+          }
           if (typeof parsed.note === "string") {
             setNote(parsed.note);
           }
@@ -234,13 +241,14 @@ export function PosTerminal({
         customerId,
         invoiceDiscount,
         payments,
+        paidEdited,
         note,
       };
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch {
       // Ignore storage quota/private-mode errors
     }
-  }, [hydrated, cart, customerId, invoiceDiscount, payments, note]);
+  }, [hydrated, cart, customerId, invoiceDiscount, payments, paidEdited, note]);
 
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -404,10 +412,19 @@ export function PosTerminal({
     const nextAcc =
       accounts.find((a) => !usedIds.has(a.id)) ?? defaultCashAccount;
     if (!nextAcc) return;
-    setPayments((prev) => [
-      ...prev,
-      { key: nextRowKey("pay"), accountId: nextAcc.id, amount: "" },
-    ]);
+    setPaidEdited(true);
+    setCappedNote(null);
+    setPayments((prev) => {
+      const base = prev.map((row, i) =>
+        !paidEdited && i === 0
+          ? { ...row, amount: totalDec.gt(0) ? totalDec.toFixed(2) : "" }
+          : row,
+      );
+      return [
+        ...base,
+        { key: nextRowKey("pay"), accountId: nextAcc.id, amount: "" },
+      ];
+    });
   };
 
   const updatePaymentRow = (
@@ -415,14 +432,24 @@ export function PosTerminal({
     field: "accountId" | "amount",
     value: string,
   ) => {
+    if (field === "amount") {
+      setPaidEdited(true);
+      setCappedNote(null);
+    }
     setPayments((prev) => {
-      const next = [...prev];
+      const next = prev.map((row, i) =>
+        !paidEdited && field === "amount" && i === 0 && index !== 0
+          ? { ...row, amount: totalDec.gt(0) ? totalDec.toFixed(2) : "" }
+          : row,
+      );
       next[index] = { ...next[index]!, [field]: value };
       return next;
     });
   };
 
   const removePaymentRow = (index: number) => {
+    setPaidEdited(true);
+    setCappedNote(null);
     if (payments.length <= 1) {
       updatePaymentRow(0, "amount", "");
       return;
@@ -434,6 +461,8 @@ export function PosTerminal({
     setCart([]);
     setInvoiceDiscount("");
     setNote("");
+    setPaidEdited(false);
+    setCappedNote(null);
     setCustomerId(walkInCustomer?.id ?? "");
     setPayments(
       defaultCashAccount
@@ -465,15 +494,44 @@ export function PosTerminal({
 
   const invDiscountDec = round2(safeDec(invoiceDiscount));
   const totalDec = Decimal.max(0, round2(sub(subtotalDec, invDiscountDec)));
+  const totalStr = totalDec.toFixed(2);
 
-  const tenderedDec = useMemo(() => {
-    return round2(
-      payments.reduce((acc, p) => {
-        const a = safeDec(p.amount);
-        return a.gt(0) ? add(acc, a) : acc;
-      }, new Decimal(0)),
-    );
-  }, [payments]);
+  // If grand total drops below a manually entered paid sum, cap payments at the new total
+  const [prevTotalStr, setPrevTotalStr] = useState(totalStr);
+  if (totalStr !== prevTotalStr) {
+    const prevDec = round2(safeDec(prevTotalStr));
+    setPrevTotalStr(totalStr);
+    if (paidEdited && totalDec.lt(prevDec)) {
+      const curSum = round2(
+        payments.reduce((acc, p) => {
+          const a = safeDec(p.amount);
+          return a.gt(0) ? add(acc, a) : acc;
+        }, new Decimal(0)),
+      );
+      if (curSum.gt(totalDec)) {
+        setPayments((prev) => capPaymentRowsToTotal(prev, totalDec));
+        setCappedNote(
+          `মোট বিল কমে যাওয়ায় পরিশোধের পরিমাণ ${formatBDTBn(totalDec)}-এ সমন্বয় করা হয়েছে`,
+        );
+      }
+    }
+  }
+
+  // Effective displayed payment rows: when auto-sync is active (!paidEdited),
+  // row 0 always tracks the grand total automatically.
+  const syncedAmt = totalDec.gt(0) ? totalStr : "";
+  const effectivePayments = paidEdited
+    ? payments
+    : payments.map((row, idx) =>
+        idx === 0 ? { ...row, amount: syncedAmt } : { ...row, amount: "" },
+      );
+
+  const tenderedDec = round2(
+    effectivePayments.reduce((acc, p) => {
+      const a = safeDec(p.amount);
+      return a.gt(0) ? add(acc, a) : acc;
+    }, new Decimal(0)),
+  );
 
   const paidDec = Decimal.min(totalDec, tenderedDec);
   const dueDec = Decimal.max(0, round2(sub(totalDec, tenderedDec)));
@@ -484,11 +542,13 @@ export function PosTerminal({
 
   const fillFullPayment = () => {
     if (!defaultCashAccount) return;
+    setPaidEdited(false);
+    setCappedNote(null);
     setPayments([
       {
         key: nextRowKey("pay"),
         accountId: payments[0]?.accountId || defaultCashAccount.id,
-        amount: totalDec.toFixed(2),
+        amount: totalDec.gt(0) ? totalDec.toFixed(2) : "",
       },
     ]);
   };
@@ -571,7 +631,7 @@ export function PosTerminal({
       return;
     }
 
-    const activePayments = payments
+    const activePayments = effectivePayments
       .filter((p) => safeDec(p.amount).gt(0))
       .map((p) => ({
         accountId: p.accountId,
@@ -1146,17 +1206,17 @@ export function PosTerminal({
                 <div className="space-y-2 border-t pt-2">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-medium text-muted-foreground">
-                      পেমেন্ট
+                      পরিশোধের পরিমাণ
                     </span>
                     <div className="flex gap-1.5">
                       <Button
                         type="button"
-                        variant="ghost"
+                        variant="outline"
                         size="xs"
                         onClick={fillFullPayment}
                         disabled={isPending || totalDec.isZero()}
                       >
-                        পূর্ণ টাকা
+                        পুরো বিল
                       </Button>
                       <Button
                         type="button"
@@ -1171,7 +1231,7 @@ export function PosTerminal({
                     </div>
                   </div>
 
-                  {payments.map((row, idx) => {
+                  {effectivePayments.map((row, idx) => {
                     const acc = accountsById.get(row.accountId);
                     return (
                       <div key={row.key} className="flex items-center gap-1.5">
@@ -1207,7 +1267,7 @@ export function PosTerminal({
                           disabled={isPending}
                         />
 
-                        {payments.length > 1 && (
+                        {effectivePayments.length > 1 && (
                           <Button
                             type="button"
                             variant="ghost"
@@ -1221,6 +1281,22 @@ export function PosTerminal({
                       </div>
                     );
                   })}
+
+                  {totalDec.gt(0) && dueDec.gt(0) ? (
+                    <p className="text-xs font-medium text-destructive tabular-nums">
+                      বাকি থাকবে {formatBDTBn(dueDec)}
+                    </p>
+                  ) : totalDec.gt(0) ? (
+                    <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                      সম্পূর্ণ পরিশোধ
+                    </p>
+                  ) : null}
+
+                  {cappedNote && (
+                    <p className="text-xs text-amber-700 dark:text-amber-400">
+                      {cappedNote}
+                    </p>
+                  )}
                 </div>
 
                 {/* Paid / Change / Due */}
