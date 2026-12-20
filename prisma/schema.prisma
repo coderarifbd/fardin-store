@@ -1,8 +1,3 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Get a free hosted Postgres database in seconds: `npx create-db`
-
 generator client {
   provider = "prisma-client"
   output   = "../src/generated/prisma"
@@ -10,4 +5,584 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+}
+
+enum Role {
+  OWNER
+  MANAGER
+  CASHIER
+}
+
+enum UnitDimension {
+  LENGTH
+  COUNT
+  WEIGHT
+  PACK
+}
+
+enum DocStatus {
+  DRAFT
+  POSTED
+  CANCELLED
+}
+
+enum MovementType {
+  OPENING
+  PURCHASE
+  SALE
+  SALE_RETURN
+  PURCHASE_RETURN
+  ADJUSTMENT
+  DAMAGE
+}
+
+enum TxnDirection {
+  IN
+  OUT
+}
+
+enum TxnCategory {
+  SALE
+  PURCHASE
+  CUSTOMER_PAYMENT
+  SUPPLIER_PAYMENT
+  EXPENSE
+  SALARY
+  ADVANCE
+  TRANSFER
+  OWNER_INVEST
+  OWNER_WITHDRAW
+  REFUND
+}
+
+enum AccountType {
+  CASH
+  MOBILE_BANKING
+  BANK
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  HALF_DAY
+  LEAVE
+}
+
+enum PartyType {
+  CUSTOMER
+  SUPPLIER
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  phone        String   @unique
+  email        String?
+  passwordHash String
+  role         Role     @default(CASHIER)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  auditLogs       AuditLog[]
+  purchases       Purchase[]
+  sales           Sale[]
+  saleReturns     SaleReturn[]
+  purchaseReturns PurchaseReturn[]
+  stockMovements  StockMovement[]
+  transactions    Transaction[]
+  expenses        Expense[]
+  employee        Employee?
+
+  @@map("users")
+}
+
+model Setting {
+  id                   String   @id @default(cuid())
+  shopName             String
+  address              String
+  phone                String
+  logoUrl              String?
+  invoicePrefix        String   @default("INV")
+  purchasePrefix       String   @default("PUR")
+  currency             String   @default("BDT")
+  allowNegativeStock   Boolean  @default(false)
+  fiscalYearStartMonth Int      @default(1)
+  memoFooter           String?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  @@map("settings")
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String
+  action    String
+  entity    String
+  entityId  String
+  before    Json?
+  after     Json?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@map("audit_logs")
+}
+
+model Unit {
+  id            String        @id @default(cuid())
+  name          String
+  nameBn        String
+  symbol        String
+  dimension     UnitDimension
+  toStandard    Decimal       @db.Decimal(14, 6)
+  isStandard    Boolean       @default(false)
+  allowFraction Boolean       @default(false)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  baseProducts  Product[]      @relation("ProductBaseUnit")
+  productUnits  ProductUnit[]
+  purchaseItems PurchaseItem[]
+  saleItems     SaleItem[]
+
+  @@map("units")
+}
+
+model Category {
+  id        String   @id @default(cuid())
+  name      String
+  parentId  String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  parent   Category?  @relation("CategoryHierarchy", fields: [parentId], references: [id], onDelete: Restrict)
+  children Category[] @relation("CategoryHierarchy")
+  products Product[]
+
+  @@map("categories")
+}
+
+model Brand {
+  id        String   @id @default(cuid())
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  products Product[]
+
+  @@map("brands")
+}
+
+model Product {
+  id         String   @id @default(cuid())
+  sku        String   @unique
+  barcode    String?  @unique
+  name       String
+  nameBn     String?
+  categoryId String
+  brandId    String?
+  baseUnitId String
+  stockQty   Decimal  @default(0) @db.Decimal(14, 3)
+  avgCost    Decimal  @default(0) @db.Decimal(14, 2)
+  minStock   Decimal  @default(0) @db.Decimal(14, 3)
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  category       Category        @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  brand          Brand?          @relation(fields: [brandId], references: [id], onDelete: Restrict)
+  baseUnit       Unit            @relation("ProductBaseUnit", fields: [baseUnitId], references: [id], onDelete: Restrict)
+  productUnits   ProductUnit[]
+  purchaseItems  PurchaseItem[]
+  saleItems      SaleItem[]
+  stockMovements StockMovement[]
+
+  @@index([name])
+  @@map("products")
+}
+
+model ProductUnit {
+  id                String   @id @default(cuid())
+  productId         String
+  unitId            String
+  factor            Decimal  @db.Decimal(14, 6)
+  salePrice         Decimal? @db.Decimal(14, 2)
+  purchasePrice     Decimal? @db.Decimal(14, 2)
+  isDefaultSale     Boolean  @default(false)
+  isDefaultPurchase Boolean  @default(false)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+  unit    Unit    @relation(fields: [unitId], references: [id], onDelete: Restrict)
+
+  @@unique([productId, unitId])
+  @@map("product_units")
+}
+
+model Supplier {
+  id             String   @id @default(cuid())
+  name           String
+  phone          String?
+  address        String?
+  openingBalance Decimal  @default(0) @db.Decimal(14, 2)
+  balance        Decimal  @default(0) @db.Decimal(14, 2)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  purchases Purchase[]
+
+  @@map("suppliers")
+}
+
+model Customer {
+  id             String   @id @default(cuid())
+  name           String
+  phone          String?  @unique
+  address        String?
+  openingBalance Decimal  @default(0) @db.Decimal(14, 2)
+  balance        Decimal  @default(0) @db.Decimal(14, 2)
+  isWalkIn       Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  sales Sale[]
+
+  @@map("customers")
+}
+
+model Purchase {
+  id            String    @id @default(cuid())
+  invoiceNo     String    @unique
+  supplierId    String
+  date          DateTime
+  subtotal      Decimal   @db.Decimal(14, 2)
+  discount      Decimal   @default(0) @db.Decimal(14, 2)
+  transportCost Decimal   @default(0) @db.Decimal(14, 2)
+  total         Decimal   @db.Decimal(14, 2)
+  paid          Decimal   @default(0) @db.Decimal(14, 2)
+  due           Decimal   @default(0) @db.Decimal(14, 2)
+  status        DocStatus @default(POSTED)
+  note          String?
+  createdById   String
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  supplier  Supplier         @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  createdBy User             @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  items     PurchaseItem[]
+  returns   PurchaseReturn[]
+
+  @@index([date])
+  @@map("purchases")
+}
+
+model PurchaseItem {
+  id          String   @id @default(cuid())
+  purchaseId  String
+  productId   String
+  unitId      String
+  qty         Decimal  @db.Decimal(14, 3)
+  factor      Decimal  @db.Decimal(14, 6)
+  qtyBase     Decimal  @db.Decimal(14, 3)
+  unitPrice   Decimal  @db.Decimal(14, 2)
+  lineTotal   Decimal  @db.Decimal(14, 2)
+  costPerBase Decimal  @db.Decimal(14, 2)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  purchase    Purchase             @relation(fields: [purchaseId], references: [id], onDelete: Restrict)
+  product     Product              @relation(fields: [productId], references: [id], onDelete: Restrict)
+  unit        Unit                 @relation(fields: [unitId], references: [id], onDelete: Restrict)
+  returnItems PurchaseReturnItem[]
+
+  @@map("purchase_items")
+}
+
+model Sale {
+  id          String    @id @default(cuid())
+  invoiceNo   String    @unique
+  customerId  String
+  date        DateTime
+  subtotal    Decimal   @db.Decimal(14, 2)
+  discount    Decimal   @default(0) @db.Decimal(14, 2)
+  total       Decimal   @db.Decimal(14, 2)
+  paid        Decimal   @default(0) @db.Decimal(14, 2)
+  due         Decimal   @default(0) @db.Decimal(14, 2)
+  costTotal   Decimal   @default(0) @db.Decimal(14, 2)
+  grossProfit Decimal   @default(0) @db.Decimal(14, 2)
+  status      DocStatus @default(POSTED)
+  note        String?
+  createdById String
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  customer  Customer     @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  createdBy User         @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  items     SaleItem[]
+  returns   SaleReturn[]
+
+  @@index([date])
+  @@map("sales")
+}
+
+model SaleItem {
+  id          String   @id @default(cuid())
+  saleId      String
+  productId   String
+  unitId      String
+  qty         Decimal  @db.Decimal(14, 3)
+  factor      Decimal  @db.Decimal(14, 6)
+  qtyBase     Decimal  @db.Decimal(14, 3)
+  unitPrice   Decimal  @db.Decimal(14, 2)
+  discount    Decimal  @default(0) @db.Decimal(14, 2)
+  lineTotal   Decimal  @db.Decimal(14, 2)
+  costPerBase Decimal  @db.Decimal(14, 2)
+  costTotal   Decimal  @db.Decimal(14, 2)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  sale        Sale             @relation(fields: [saleId], references: [id], onDelete: Restrict)
+  product     Product          @relation(fields: [productId], references: [id], onDelete: Restrict)
+  unit        Unit             @relation(fields: [unitId], references: [id], onDelete: Restrict)
+  returnItems SaleReturnItem[]
+
+  @@map("sale_items")
+}
+
+model SaleReturn {
+  id          String   @id @default(cuid())
+  saleId      String
+  date        DateTime
+  total       Decimal  @db.Decimal(14, 2)
+  costTotal   Decimal  @db.Decimal(14, 2)
+  note        String?
+  createdById String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  sale      Sale             @relation(fields: [saleId], references: [id], onDelete: Restrict)
+  createdBy User             @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  items     SaleReturnItem[]
+
+  @@map("sale_returns")
+}
+
+model SaleReturnItem {
+  id           String   @id @default(cuid())
+  saleReturnId String
+  saleItemId   String
+  qty          Decimal  @db.Decimal(14, 3)
+  qtyBase      Decimal  @db.Decimal(14, 3)
+  amount       Decimal  @db.Decimal(14, 2)
+  costTotal    Decimal  @db.Decimal(14, 2)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  saleReturn SaleReturn @relation(fields: [saleReturnId], references: [id], onDelete: Restrict)
+  saleItem   SaleItem   @relation(fields: [saleItemId], references: [id], onDelete: Restrict)
+
+  @@map("sale_return_items")
+}
+
+model PurchaseReturn {
+  id          String   @id @default(cuid())
+  purchaseId  String
+  date        DateTime
+  total       Decimal  @db.Decimal(14, 2)
+  note        String?
+  createdById String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  purchase  Purchase             @relation(fields: [purchaseId], references: [id], onDelete: Restrict)
+  createdBy User                 @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  items     PurchaseReturnItem[]
+
+  @@map("purchase_returns")
+}
+
+model PurchaseReturnItem {
+  id               String   @id @default(cuid())
+  purchaseReturnId String
+  purchaseItemId   String
+  qty              Decimal  @db.Decimal(14, 3)
+  qtyBase          Decimal  @db.Decimal(14, 3)
+  amount           Decimal  @db.Decimal(14, 2)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  purchaseReturn PurchaseReturn @relation(fields: [purchaseReturnId], references: [id], onDelete: Restrict)
+  purchaseItem   PurchaseItem   @relation(fields: [purchaseItemId], references: [id], onDelete: Restrict)
+
+  @@map("purchase_return_items")
+}
+
+model StockMovement {
+  id           String       @id @default(cuid())
+  productId    String
+  date         DateTime
+  type         MovementType
+  qtyBase      Decimal      @db.Decimal(14, 3)
+  costPerBase  Decimal      @db.Decimal(14, 2)
+  balanceAfter Decimal      @db.Decimal(14, 3)
+  refType      String?
+  refId        String?
+  note         String?
+  createdById  String
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  product   Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+  createdBy User    @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([productId, date])
+  @@map("stock_movements")
+}
+
+model Account {
+  id             String      @id @default(cuid())
+  name           String
+  type           AccountType
+  openingBalance Decimal     @default(0) @db.Decimal(14, 2)
+  balance        Decimal     @default(0) @db.Decimal(14, 2)
+  isActive       Boolean     @default(true)
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  transactions     Transaction[]
+  expenses         Expense[]
+  salaryPayments   SalaryPayment[]
+  employeeAdvances EmployeeAdvance[]
+
+  @@map("accounts")
+}
+
+model Transaction {
+  id          String       @id @default(cuid())
+  accountId   String
+  date        DateTime
+  direction   TxnDirection
+  amount      Decimal      @db.Decimal(14, 2)
+  category    TxnCategory
+  refType     String?
+  refId       String?
+  partyType   PartyType?
+  partyId     String?
+  note        String?
+  createdById String
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  account   Account @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  createdBy User    @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([accountId, date])
+  @@map("transactions")
+}
+
+model ExpenseCategory {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  expenses Expense[]
+
+  @@map("expense_categories")
+}
+
+model Expense {
+  id          String    @id @default(cuid())
+  categoryId  String
+  accountId   String
+  date        DateTime
+  amount      Decimal   @db.Decimal(14, 2)
+  status      DocStatus @default(POSTED)
+  note        String?
+  createdById String
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  category  ExpenseCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  account   Account         @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  createdBy User            @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([date])
+  @@map("expenses")
+}
+
+model Employee {
+  id            String   @id @default(cuid())
+  name          String
+  phone         String?
+  address       String?
+  designation   String?
+  joinDate      DateTime
+  monthlySalary Decimal  @db.Decimal(14, 2)
+  isActive      Boolean  @default(true)
+  userId        String?  @unique
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  user           User?             @relation(fields: [userId], references: [id], onDelete: Restrict)
+  attendances    Attendance[]
+  salaryPayments SalaryPayment[]
+  advances       EmployeeAdvance[]
+
+  @@map("employees")
+}
+
+model Attendance {
+  id         String           @id @default(cuid())
+  employeeId String
+  date       DateTime         @db.Date
+  status     AttendanceStatus
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@unique([employeeId, date])
+  @@map("attendances")
+}
+
+model SalaryPayment {
+  id              String   @id @default(cuid())
+  employeeId      String
+  month           String
+  basic           Decimal  @db.Decimal(14, 2)
+  bonus           Decimal  @default(0) @db.Decimal(14, 2)
+  deduction       Decimal  @default(0) @db.Decimal(14, 2)
+  advanceAdjusted Decimal  @default(0) @db.Decimal(14, 2)
+  netPaid         Decimal  @db.Decimal(14, 2)
+  accountId       String
+  paidAt          DateTime
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  account  Account  @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@unique([employeeId, month])
+  @@map("salary_payments")
+}
+
+model EmployeeAdvance {
+  id         String   @id @default(cuid())
+  employeeId String
+  date       DateTime
+  amount     Decimal  @db.Decimal(14, 2)
+  accountId  String
+  isSettled  Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  account  Account  @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@map("employee_advances")
 }
