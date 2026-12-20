@@ -377,6 +377,7 @@ model SaleReturn {
   createdBy User             @relation(fields: [createdById], references: [id], onDelete: Restrict)
   items     SaleReturnItem[]
 
+  @@index([date])
   @@map("sale_returns")
 }
 
@@ -411,6 +412,7 @@ model PurchaseReturn {
   createdBy User                 @relation(fields: [createdById], references: [id], onDelete: Restrict)
   items     PurchaseReturnItem[]
 
+  @@index([date])
   @@map("purchase_returns")
 }
 
@@ -450,6 +452,7 @@ model StockMovement {
   createdBy User    @relation(fields: [createdById], references: [id], onDelete: Restrict)
 
   @@index([productId, date])
+  @@index([type, date])
   @@map("stock_movements")
 }
 
@@ -497,6 +500,7 @@ model Transaction {
   allocations PaymentAllocation[]
 
   @@index([accountId, date])
+  @@index([date])
   @@map("transactions")
 }
 
@@ -639,6 +643,7 @@ model SalaryPayment {
   advanceAdjustments SalaryAdvanceAdjustment[]
 
   @@index([employeeId, month])
+  @@index([month])
   @@map("salary_payments")
 }
 
