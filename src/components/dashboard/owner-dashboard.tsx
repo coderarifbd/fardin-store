@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -12,8 +13,18 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { ExpenseFormDialog } from "@/components/forms/expense-form-dialog";
-import { TrendLineChart } from "@/components/reports/report-charts";
 import { Badge } from "@/components/ui/badge";
+
+const TrendLineChart = dynamic(
+  () =>
+    import("@/components/reports/report-charts").then(
+      (mod) => mod.TrendLineChart,
+    ),
+  {
+    ssr: false,
+    loading: () => <div className="h-72 animate-pulse rounded-lg bg-muted" />,
+  },
+);
 import { Button } from "@/components/ui/button";
 import {
   Card,

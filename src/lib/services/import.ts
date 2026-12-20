@@ -1,5 +1,10 @@
-import ExcelJS from "exceljs";
+import type ExcelJS from "exceljs";
 import Decimal from "decimal.js";
+
+async function loadExcelJS() {
+  const mod = await import("exceljs");
+  return mod.default;
+}
 import type { UnitDimension } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { dhakaNow } from "@/lib/dates";
@@ -209,6 +214,7 @@ function readByHeader(
 export async function generateImportTemplate(
   type: ImportEntityType,
 ): Promise<Buffer> {
+  const ExcelJS = await loadExcelJS();
   const wb = new ExcelJS.Workbook();
   wb.creator = "ফারদিন স্টোর";
   wb.created = new Date();
@@ -383,6 +389,7 @@ export async function parseAndValidateImport(
   fileBuffer: Buffer | Uint8Array,
   prismaClient: typeof db = db,
 ): Promise<ImportPreviewResult> {
+  const ExcelJS = await loadExcelJS();
   const wb = new ExcelJS.Workbook();
   const nodeBuf = Buffer.isBuffer(fileBuffer)
     ? fileBuffer

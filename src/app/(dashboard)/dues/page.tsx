@@ -1,11 +1,12 @@
 import { Suspense } from "react";
 import { DuesView } from "@/components/accounts/dues-view";
 import { requirePageRole } from "@/lib/auth-helpers";
+import { measurePageLoad } from "@/lib/perf";
 import { getDuesOverview } from "@/lib/services/payments";
 
 async function DuesContent() {
   await requirePageRole("OWNER", "MANAGER");
-  const data = await getDuesOverview();
+  const data = await measurePageLoad("/dues", () => getDuesOverview());
   return <DuesView data={data} />;
 }
 

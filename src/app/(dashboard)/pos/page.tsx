@@ -1,12 +1,15 @@
 import { Suspense } from "react";
 import { PosTerminal } from "@/components/forms/pos-terminal";
 import { requirePageRole } from "@/lib/auth-helpers";
+import { measurePageLoad } from "@/lib/perf";
 import { getPosOptions } from "@/lib/services/sale";
 import { getShopInfo } from "@/lib/services/setting";
 
 async function PosContent() {
   const user = await requirePageRole("OWNER", "MANAGER", "CASHIER");
-  const [options, shop] = await Promise.all([getPosOptions(), getShopInfo()]);
+  const [options, shop] = await measurePageLoad("/pos", () =>
+    Promise.all([getPosOptions(), getShopInfo()]),
+  );
 
   return (
     <PosTerminal

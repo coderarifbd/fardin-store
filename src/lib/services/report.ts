@@ -1091,11 +1091,19 @@ export async function getStockValuation(
 ): Promise<StockValuationReport> {
   const products = await prismaClient.product.findMany({
     where: { isActive: true },
-    include: {
+    select: {
+      id: true,
+      sku: true,
+      name: true,
+      nameBn: true,
+      stockQty: true,
+      avgCost: true,
       category: { select: { name: true } },
       baseUnit: { select: { id: true, nameBn: true, dimension: true } },
       productUnits: {
-        include: {
+        select: {
+          unitId: true,
+          factor: true,
           unit: { select: { id: true, nameBn: true, dimension: true } },
         },
       },
@@ -1314,21 +1322,66 @@ export async function getOwnerDashboardData(): Promise<OwnerDashboardData> {
   const thisMonth = monthRange(year, month);
   const currentMonth = currentDhakaYearMonth(now);
   const thirtyDaysStart = dayRange(subDays(now, 29)).start;
+  const windowStart =
+    thirtyDaysStart.getTime() < thisMonth.start.getTime()
+      ? thirtyDaysStart
+      : thisMonth.start;
 
+  const trendKeys = eachDayOfInterval({
+    start: fromZonedTime(
+      `${formatInTimeZone(thirtyDaysStart, DHAKA_TZ, "yyyy-MM-dd")}T12:00:00.000`,
+      DHAKA_TZ,
+    ),
+    end: fromZonedTime(
+      `${formatInTimeZone(today.end, DHAKA_TZ, "yyyy-MM-dd")}T12:00:00.000`,
+      DHAKA_TZ,
+    ),
+  }).map((d) => formatInTimeZone(d, DHAKA_TZ, "yyyy-MM-dd"));
+
+  // Single consolidated batch (14 queries instead of 28) — feeds today P&L, month P&L, and 30d trend from shared scans
   const [
-    todayPnL,
-    monthPnL,
+    salesWindow,
+    returnsWindow,
+    expensesWindow,
+    salariesWindow,
+    damagesWindow,
     cashAgg,
     customerDueAgg,
     supplierDueAgg,
-    activeProductsForLowStock,
-    trend30Days,
+    lowStockCount,
     monthProducts,
     recentSalesRows,
     pendingRecurring,
   ] = await Promise.all([
-    getProfitAndLoss(today.start, today.end),
-    getProfitAndLoss(thisMonth.start, thisMonth.end),
+    db.sale.findMany({
+      where: { status: "POSTED", date: { gte: windowStart, lte: today.end } },
+      select: { date: true, total: true, costTotal: true },
+    }),
+    db.saleReturn.findMany({
+      where: {
+        sale: { status: "POSTED" },
+        date: { gte: windowStart, lte: today.end },
+      },
+      select: { date: true, total: true, costTotal: true },
+    }),
+    db.expense.findMany({
+      where: { status: "POSTED", date: { gte: windowStart, lte: today.end } },
+      select: { date: true, amount: true },
+    }),
+    db.salaryPayment.findMany({
+      where: {
+        status: "POSTED",
+        OR: [
+          { month: currentMonth },
+          { paidAt: { gte: thirtyDaysStart, lte: today.end } },
+        ],
+      },
+      select: { month: true, paidAt: true, basic: true, bonus: true, deduction: true },
+    }),
+    db.stockMovement.findMany({
+      where: { type: "DAMAGE", date: { gte: windowStart, lte: today.end } },
+      select: { date: true, qtyBase: true, costPerBase: true, lossValue: true },
+    }),
     db.account.aggregate({
       where: { type: "CASH", isActive: true },
       _sum: { balance: true },
@@ -1341,15 +1394,22 @@ export async function getOwnerDashboardData(): Promise<OwnerDashboardData> {
       where: { balance: { gt: 0 } },
       _sum: { balance: true },
     }),
-    db.product.findMany({
-      where: { isActive: true },
-      select: { stockQty: true, minStock: true },
+    db.product.count({
+      where: {
+        isActive: true,
+        stockQty: { lte: db.product.fields.minStock },
+      },
     }),
-    getTrend(thirtyDaysStart, today.end, "day"),
     getSalesByProduct(thisMonth.start, thisMonth.end),
     db.sale.findMany({
       where: { status: "POSTED" },
-      include: {
+      select: {
+        id: true,
+        invoiceNo: true,
+        date: true,
+        total: true,
+        paid: true,
+        due: true,
         customer: { select: { name: true } },
         createdBy: { select: { name: true } },
       },
@@ -1359,14 +1419,162 @@ export async function getOwnerDashboardData(): Promise<OwnerDashboardData> {
     getPendingRecurringExpenses(currentMonth),
   ]);
 
-  const lowStockCount = activeProductsForLowStock.filter((p) =>
-    toDec(p.stockQty).lte(toDec(p.minStock)),
-  ).length;
+  const todayStartMs = today.start.getTime();
+  const todayEndMs = today.end.getTime();
+  const monthStartMs = thisMonth.start.getTime();
+  const monthEndMs = thisMonth.end.getTime();
+  const thirtyStartMs = thirtyDaysStart.getTime();
+
+  const trendMap = new Map<
+    string,
+    { netSales: Decimal; cogs: Decimal; expenses: Decimal }
+  >();
+  for (const k of trendKeys) {
+    trendMap.set(k, {
+      netSales: new Decimal(0),
+      cogs: new Decimal(0),
+      expenses: new Decimal(0),
+    });
+  }
+
+  let todayGrossSales = new Decimal(0);
+  let todaySaleCost = new Decimal(0);
+  let monthGrossSales = new Decimal(0);
+  let monthSaleCost = new Decimal(0);
+
+  for (const s of salesWindow) {
+    const ms = s.date.getTime();
+    if (ms >= todayStartMs && ms <= todayEndMs) {
+      todayGrossSales = add(todayGrossSales, s.total);
+      todaySaleCost = add(todaySaleCost, s.costTotal);
+    }
+    if (ms >= monthStartMs && ms <= monthEndMs) {
+      monthGrossSales = add(monthGrossSales, s.total);
+      monthSaleCost = add(monthSaleCost, s.costTotal);
+    }
+    if (ms >= thirtyStartMs && ms <= todayEndMs) {
+      const b = trendMap.get(formatInTimeZone(s.date, DHAKA_TZ, "yyyy-MM-dd"));
+      if (b) {
+        b.netSales = add(b.netSales, s.total);
+        b.cogs = add(b.cogs, s.costTotal);
+      }
+    }
+  }
+
+  let todayReturns = new Decimal(0);
+  let todayReturnCost = new Decimal(0);
+  let monthReturns = new Decimal(0);
+  let monthReturnCost = new Decimal(0);
+
+  for (const r of returnsWindow) {
+    const ms = r.date.getTime();
+    if (ms >= todayStartMs && ms <= todayEndMs) {
+      todayReturns = add(todayReturns, r.total);
+      todayReturnCost = add(todayReturnCost, r.costTotal);
+    }
+    if (ms >= monthStartMs && ms <= monthEndMs) {
+      monthReturns = add(monthReturns, r.total);
+      monthReturnCost = add(monthReturnCost, r.costTotal);
+    }
+    if (ms >= thirtyStartMs && ms <= todayEndMs) {
+      const b = trendMap.get(formatInTimeZone(r.date, DHAKA_TZ, "yyyy-MM-dd"));
+      if (b) {
+        b.netSales = sub(b.netSales, r.total);
+        b.cogs = sub(b.cogs, r.costTotal);
+      }
+    }
+  }
+
+  let monthOperatingExpenses = new Decimal(0);
+  for (const e of expensesWindow) {
+    const ms = e.date.getTime();
+    if (ms >= monthStartMs && ms <= monthEndMs) {
+      monthOperatingExpenses = add(monthOperatingExpenses, e.amount);
+    }
+    if (ms >= thirtyStartMs && ms <= todayEndMs) {
+      const b = trendMap.get(formatInTimeZone(e.date, DHAKA_TZ, "yyyy-MM-dd"));
+      if (b) {
+        b.expenses = add(b.expenses, e.amount);
+      }
+    }
+  }
+
+  let monthSalaryExpense = new Decimal(0);
+  for (const sal of salariesWindow) {
+    const cost = round2(sub(add(sal.basic, sal.bonus), sal.deduction));
+    if (sal.month === currentMonth) {
+      monthSalaryExpense = add(monthSalaryExpense, cost);
+    }
+    const paidMs = sal.paidAt.getTime();
+    if (paidMs >= thirtyStartMs && paidMs <= todayEndMs) {
+      const b = trendMap.get(
+        formatInTimeZone(sal.paidAt, DHAKA_TZ, "yyyy-MM-dd"),
+      );
+      if (b) {
+        b.expenses = add(b.expenses, cost);
+      }
+    }
+  }
+
+  let monthStockLoss = new Decimal(0);
+  for (const dmg of damagesWindow) {
+    const val =
+      dmg.lossValue !== null && dmg.lossValue !== undefined
+        ? round2(dmg.lossValue)
+        : round2(mul(toDec(dmg.qtyBase).abs(), dmg.costPerBase));
+    const ms = dmg.date.getTime();
+    if (ms >= monthStartMs && ms <= monthEndMs) {
+      monthStockLoss = add(monthStockLoss, val);
+    }
+    if (ms >= thirtyStartMs && ms <= todayEndMs) {
+      const b = trendMap.get(
+        formatInTimeZone(dmg.date, DHAKA_TZ, "yyyy-MM-dd"),
+      );
+      if (b) {
+        b.expenses = add(b.expenses, val);
+      }
+    }
+  }
+
+  const todayNetSales = round2(sub(round2(todayGrossSales), round2(todayReturns)));
+  const todayCogs = round2(sub(round2(todaySaleCost), round2(todayReturnCost)));
+  const todayGrossProfit = round2(sub(todayNetSales, todayCogs));
+
+  const monthNetSales = round2(sub(round2(monthGrossSales), round2(monthReturns)));
+  const monthCogs = round2(sub(round2(monthSaleCost), round2(monthReturnCost)));
+  const monthGrossProfit = round2(sub(monthNetSales, monthCogs));
+  const monthTotalExp = round2(
+    add(
+      add(round2(monthOperatingExpenses), round2(monthSalaryExpense)),
+      round2(monthStockLoss),
+    ),
+  );
+  const monthNetProfit = round2(sub(monthGrossProfit, monthTotalExp));
+
+  const trend30Days: TrendBucketPoint[] = trendKeys.map((k) => {
+    const b = trendMap.get(k)!;
+    const netSales = round2(b.netSales);
+    const grossProfit = round2(sub(netSales, round2(b.cogs)));
+    const exp = round2(b.expenses);
+    const netProfit = round2(sub(grossProfit, exp));
+    return {
+      key: k,
+      label: formatShortDateBn(k),
+      netSales: netSales.toNumber(),
+      grossProfit: grossProfit.toNumber(),
+      expenses: exp.toNumber(),
+      netProfit: netProfit.toNumber(),
+      netSalesStr: netSales.toFixed(2),
+      grossProfitStr: grossProfit.toFixed(2),
+      expensesStr: exp.toFixed(2),
+      netProfitStr: netProfit.toFixed(2),
+    };
+  });
 
   return {
-    todayNetSales: todayPnL.netSales,
-    todayGrossProfit: todayPnL.grossProfit,
-    monthNetProfit: monthPnL.netProfit,
+    todayNetSales: todayNetSales.toFixed(2),
+    todayGrossProfit: todayGrossProfit.toFixed(2),
+    monthNetProfit: monthNetProfit.toFixed(2),
     cashBalance: round2(cashAgg._sum.balance ?? 0).toFixed(2),
     totalReceivable: round2(customerDueAgg._sum.balance ?? 0).toFixed(2),
     totalPayable: round2(supplierDueAgg._sum.balance ?? 0).toFixed(2),

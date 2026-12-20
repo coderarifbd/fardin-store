@@ -157,8 +157,17 @@ export function PosTerminal({
   const [hydrated, setHydrated] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState("");
+  const [remoteSearchState, setRemoteSearchState] = useState<{
+    query: string;
+    results: PosProductOption[];
+  } | null>(null);
+  const [searchingQuery, setSearchingQuery] = useState<string | null>(null);
+  const [extraProducts, setExtraProducts] = useState<
+    Record<string, PosProductOption>
+  >({});
   const [highlightedIdx, setHighlightedIdx] = useState(0);
   const searchRef = useRef<HTMLInputElement>(null);
+  const restoredRef = useRef(false);
   const rowCounterRef = useRef(1);
   const nextRowKey = useCallback((prefix: string) => {
     rowCounterRef.current += 1;
@@ -171,10 +180,28 @@ export function PosTerminal({
     shop.defaultPrintSize === "a4" ? "a4" : "thermal",
   );
 
-  const productsById = useMemo(
-    () => new Map(products.map((p) => [p.id, p])),
-    [products],
-  );
+  // Merge server-fetched search hits with initial props (initial props win on refresh)
+  const productsById = useMemo(() => {
+    const map = new Map<string, PosProductOption>();
+    for (const p of Object.values(extraProducts)) {
+      map.set(p.id, p);
+    }
+    for (const p of products) {
+      map.set(p.id, p);
+    }
+    return map;
+  }, [extraProducts, products]);
+
+  const mergeFetchedProducts = useCallback((fetched: PosProductOption[]) => {
+    if (fetched.length === 0) return;
+    setExtraProducts((prev) => {
+      const next = { ...prev };
+      for (const p of fetched) {
+        next[p.id] = p;
+      }
+      return next;
+    });
+  }, []);
 
   const accountsById = useMemo(
     () => new Map(accounts.map((a) => [a.id, a])),
@@ -189,8 +216,10 @@ export function PosTerminal({
     [topProductIds, productsById],
   );
 
-  // Restore cart from localStorage after mount
+  // Restore cart from localStorage once after mount
   useEffect(() => {
+    if (restoredRef.current) return;
+    restoredRef.current = true;
     const timer = window.setTimeout(() => {
       try {
         const raw = window.localStorage.getItem(STORAGE_KEY);
@@ -232,6 +261,42 @@ export function PosTerminal({
     return () => window.clearTimeout(timer);
   }, [productsById, initialCustomers, accountsById]);
 
+  // Debounced (250ms) indexed server search (limit 20)
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (!q) return;
+
+    const controller = new AbortController();
+
+    const timer = window.setTimeout(async () => {
+      setSearchingQuery(q);
+      try {
+        const res = await fetch(
+          `/api/pos/search?q=${encodeURIComponent(q)}`,
+          { signal: controller.signal },
+        );
+        if (!res.ok) return;
+        const data = (await res.json()) as { products?: PosProductOption[] };
+        const found = data.products ?? [];
+        mergeFetchedProducts(found);
+        setRemoteSearchState({ query: q, results: found });
+      } catch (err) {
+        if ((err as { name?: string })?.name !== "AbortError") {
+          setRemoteSearchState(null);
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setSearchingQuery((cur) => (cur === q ? null : cur));
+        }
+      }
+    }, 250);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [searchQuery, mergeFetchedProducts]);
+
   // Persist cart to localStorage
   useEffect(() => {
     if (!hydrated) return;
@@ -250,19 +315,38 @@ export function PosTerminal({
     }
   }, [hydrated, cart, customerId, invoiceDiscount, payments, paidEdited, note]);
 
-  const filteredProducts = useMemo(() => {
+  const localFilteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return [];
-    return products
-      .filter(
-        (p) =>
-          p.name.toLowerCase().includes(q) ||
-          (p.nameBn?.toLowerCase().includes(q) ?? false) ||
-          p.sku.toLowerCase().includes(q) ||
-          (p.barcode?.toLowerCase().includes(q) ?? false),
-      )
-      .slice(0, 12);
-  }, [products, searchQuery]);
+    const results: PosProductOption[] = [];
+    for (const p of productsById.values()) {
+      if (
+        p.name.toLowerCase().includes(q) ||
+        (p.nameBn?.toLowerCase().includes(q) ?? false) ||
+        p.sku.toLowerCase().includes(q) ||
+        (p.barcode?.toLowerCase().includes(q) ?? false)
+      ) {
+        results.push(p);
+        if (results.length >= 20) break;
+      }
+    }
+    return results;
+  }, [productsById, searchQuery]);
+
+  const trimmedSearch = searchQuery.trim();
+  const isSearching =
+    trimmedSearch !== "" &&
+    (searchingQuery === trimmedSearch ||
+      (remoteSearchState?.query !== trimmedSearch &&
+        localFilteredProducts.length === 0));
+
+  const filteredProducts = useMemo(() => {
+    if (!trimmedSearch) return [];
+    if (remoteSearchState?.query === trimmedSearch) {
+      return remoteSearchState.results;
+    }
+    return localFilteredProducts;
+  }, [trimmedSearch, remoteSearchState, localFilteredProducts]);
 
   const filteredCustomers = useMemo(() => {
     const q = customerQuery.trim().toLowerCase();
@@ -315,7 +399,9 @@ export function PosTerminal({
     [nextRowKey],
   );
 
-  const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+  const handleSearchKeyDown = async (
+    e: React.KeyboardEvent<HTMLInputElement>,
+  ) => {
     if (e.key === "ArrowDown") {
       e.preventDefault();
       setHighlightedIdx((prev) =>
@@ -330,18 +416,25 @@ export function PosTerminal({
       );
     } else if (e.key === "Enter") {
       e.preventDefault();
-      const q = searchQuery.trim().toLowerCase();
+      const rawQ = searchQuery.trim();
+      const q = rawQ.toLowerCase();
       if (!q) return;
 
-      // Exact barcode or SKU instant add
-      const exact = products.find(
-        (p) =>
+      // Exact barcode or SKU instant add from loaded cache
+      let exact: PosProductOption | undefined;
+      for (const p of productsById.values()) {
+        if (
           (p.barcode && p.barcode.toLowerCase() === q) ||
-          p.sku.toLowerCase() === q,
-      );
+          p.sku.toLowerCase() === q
+        ) {
+          exact = p;
+          break;
+        }
+      }
       if (exact) {
         addProductToCart(exact);
         setSearchQuery("");
+        setRemoteSearchState(null);
         setHighlightedIdx(0);
         return;
       }
@@ -350,7 +443,35 @@ export function PosTerminal({
       if (target) {
         addProductToCart(target);
         setSearchQuery("");
+        setRemoteSearchState(null);
         setHighlightedIdx(0);
+        return;
+      }
+
+      // Immediate server lookup for fast barcode/SKU scan before 250ms debounce completes
+      try {
+        setSearchingQuery(rawQ);
+        const res = await fetch(
+          `/api/pos/search?q=${encodeURIComponent(rawQ)}`,
+        );
+        if (!res.ok) return;
+        const data = (await res.json()) as { products?: PosProductOption[] };
+        const found = data.products ?? [];
+        mergeFetchedProducts(found);
+        const pick =
+          found.find(
+            (p) =>
+              (p.barcode && p.barcode.toLowerCase() === q) ||
+              p.sku.toLowerCase() === q,
+          ) ?? found[0];
+        if (pick) {
+          addProductToCart(pick);
+          setSearchQuery("");
+          setRemoteSearchState(null);
+          setHighlightedIdx(0);
+        }
+      } finally {
+        setSearchingQuery(null);
       }
     }
   };
@@ -743,7 +864,9 @@ export function PosTerminal({
               <div className="absolute z-30 mt-1 max-h-80 w-full overflow-y-auto rounded-lg border bg-popover p-1 shadow-lg">
                 {filteredProducts.length === 0 ? (
                   <p className="py-6 text-center text-sm text-muted-foreground">
-                    কোনো প্রোডাক্ট পাওয়া যায়নি
+                    {isSearching
+                      ? "খোঁজা হচ্ছে..."
+                      : "কোনো প্রোডাক্ট পাওয়া যায়নি"}
                   </p>
                 ) : (
                   filteredProducts.map((p, idx) => (

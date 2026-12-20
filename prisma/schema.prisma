@@ -135,6 +135,9 @@ model AuditLog {
 
   user User @relation(fields: [userId], references: [id], onDelete: Restrict)
 
+  @@index([createdAt])
+  @@index([userId, createdAt])
+  @@index([entity, createdAt])
   @@map("audit_logs")
 }
 
@@ -208,6 +211,10 @@ model Product {
   stockMovements StockMovement[]
 
   @@index([name])
+  @@index([nameBn])
+  @@index([isActive, name])
+  @@index([categoryId])
+  @@index([brandId])
   @@map("products")
 }
 
@@ -243,6 +250,9 @@ model Supplier {
 
   purchases Purchase[]
 
+  @@index([name])
+  @@index([phone])
+  @@index([isActive, balance])
   @@map("suppliers")
 }
 
@@ -260,6 +270,8 @@ model Customer {
 
   sales Sale[]
 
+  @@index([name])
+  @@index([isActive, isWalkIn, balance])
   @@map("customers")
 }
 
@@ -290,6 +302,8 @@ model Purchase {
   paymentAllocations PaymentAllocation[]
 
   @@index([date])
+  @@index([status, date])
+  @@index([supplierId, status, date])
   @@map("purchases")
 }
 
@@ -312,6 +326,8 @@ model PurchaseItem {
   unit        Unit                 @relation(fields: [unitId], references: [id], onDelete: Restrict)
   returnItems PurchaseReturnItem[]
 
+  @@index([purchaseId])
+  @@index([productId])
   @@map("purchase_items")
 }
 
@@ -340,6 +356,9 @@ model Sale {
   paymentAllocations PaymentAllocation[]
 
   @@index([date])
+  @@index([status, date])
+  @@index([customerId, status, date])
+  @@index([createdById, status, date])
   @@map("sales")
 }
 
@@ -364,6 +383,8 @@ model SaleItem {
   unit        Unit             @relation(fields: [unitId], references: [id], onDelete: Restrict)
   returnItems SaleReturnItem[]
 
+  @@index([saleId])
+  @@index([productId])
   @@map("sale_items")
 }
 
@@ -506,6 +527,10 @@ model Transaction {
 
   @@index([accountId, date])
   @@index([date])
+  @@index([accountId, status, date])
+  @@index([status, date])
+  @@index([partyType, partyId, status])
+  @@index([refType, refId])
   @@map("transactions")
 }
 
@@ -580,6 +605,9 @@ model Expense {
   createdBy        User              @relation(fields: [createdById], references: [id], onDelete: Restrict)
 
   @@index([date])
+  @@index([status, date])
+  @@index([categoryId, status, date])
+  @@index([createdById, date])
   @@index([recurringExpenseId, recurringMonth])
   @@map("expenses")
 }
@@ -616,6 +644,7 @@ model Attendance {
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
 
   @@unique([employeeId, date])
+  @@index([date])
   @@map("attendances")
 }
 
@@ -668,6 +697,7 @@ model EmployeeAdvance {
   account     Account                   @relation(fields: [accountId], references: [id], onDelete: Restrict)
   adjustments SalaryAdvanceAdjustment[]
 
+  @@index([employeeId, isSettled])
   @@map("employee_advances")
 }
 

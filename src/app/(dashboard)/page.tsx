@@ -21,6 +21,7 @@ import {
 import { requireUser } from "@/lib/auth-helpers";
 import { formatDateBn } from "@/lib/dates";
 import { formatBDTBn, toBanglaDigits, toDec } from "@/lib/money";
+import { measurePageLoad } from "@/lib/perf";
 import {
   getCashierDashboardData,
   getOwnerDashboardData,
@@ -31,7 +32,9 @@ async function DashboardContent() {
 
   // CASHIER sees ONLY today's own sales summary (no cost/profit) + quick POS button
   if (user.role === "CASHIER") {
-    const data = await getCashierDashboardData(user.id);
+    const data = await measurePageLoad("/ (cashier)", () =>
+      getCashierDashboardData(user.id),
+    );
     return (
       <div className="space-y-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -147,7 +150,9 @@ async function DashboardContent() {
     );
   }
 
-  const data = await getOwnerDashboardData();
+  const data = await measurePageLoad("/ (owner)", () =>
+    getOwnerDashboardData(),
+  );
   return <OwnerDashboard userName={user.name} data={data} />;
 }
 

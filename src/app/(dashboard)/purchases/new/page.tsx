@@ -3,11 +3,14 @@ import { formatInTimeZone } from "date-fns-tz";
 import { PurchaseForm } from "@/components/forms/purchase-form";
 import { requirePageRole } from "@/lib/auth-helpers";
 import { DHAKA_TZ, dhakaNow } from "@/lib/dates";
+import { measurePageLoad } from "@/lib/perf";
 import { getPurchaseFormOptions } from "@/lib/services/purchase";
 
 async function NewPurchaseContent() {
   await requirePageRole("OWNER", "MANAGER");
-  const options = await getPurchaseFormOptions();
+  const options = await measurePageLoad("/purchases/new", () =>
+    getPurchaseFormOptions(),
+  );
   const todayYmd = formatInTimeZone(dhakaNow(), DHAKA_TZ, "yyyy-MM-dd");
 
   return (

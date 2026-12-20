@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { PartiesTable } from "@/components/tables/parties-table";
 import { requirePageRole } from "@/lib/auth-helpers";
+import { measurePageLoad } from "@/lib/perf";
 import { listSuppliers, PARTIES_PAGE_SIZE } from "@/lib/services/party";
 
 interface SuppliersPageProps {
@@ -21,13 +22,15 @@ async function SuppliersContent({ searchParams }: SuppliersPageProps) {
   const showInactive = sp.inactive === "1";
   const page = Math.max(1, Number(sp.page) || 1);
 
-  const result = await listSuppliers({
-    search,
-    dueOnly,
-    showInactive,
-    page,
-    pageSize: PARTIES_PAGE_SIZE,
-  });
+  const result = await measurePageLoad("/suppliers", () =>
+    listSuppliers({
+      search,
+      dueOnly,
+      showInactive,
+      page,
+      pageSize: PARTIES_PAGE_SIZE,
+    }),
+  );
 
   return (
     <PartiesTable

@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import type { Role } from "@/generated/prisma/client";
@@ -17,7 +18,7 @@ export class ForbiddenError extends Error {
   }
 }
 
-export async function getCurrentUser(): Promise<CurrentUser | null> {
+export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   const session = await auth();
   const userId = session?.user?.id;
   if (!userId) {
@@ -45,7 +46,7 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
     phone: user.phone,
     role: user.role,
   };
-}
+});
 
 export async function requireUser(): Promise<CurrentUser> {
   const user = await getCurrentUser();

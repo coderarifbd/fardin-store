@@ -569,27 +569,34 @@ export async function cancelPayment(
         }
       }
 
-      // Restore allocated sales' paid & due
-      for (const alloc of txn.allocations) {
-        if (!alloc.saleId) continue;
-        const sale = await tx.sale.findUnique({
-          where: { id: alloc.saleId },
+      // Restore allocated sales' paid & due (single batched lookup instead of N+1)
+      const saleAllocIds = txn.allocations
+        .map((a) => a.saleId)
+        .filter((id): id is string => Boolean(id));
+      if (saleAllocIds.length > 0) {
+        const allocatedSales = await tx.sale.findMany({
+          where: { id: { in: saleAllocIds } },
           select: { id: true, paid: true, due: true, total: true },
         });
-        if (!sale) continue;
-        const allocDec = round2(alloc.amount);
-        const nextPaid = Decimal.max(0, round2(sub(sale.paid, allocDec)));
-        const nextDue = Decimal.min(
-          round2(sale.total),
-          round2(add(sale.due, allocDec)),
-        );
-        await tx.sale.update({
-          where: { id: sale.id },
-          data: {
-            paid: nextPaid.toFixed(2),
-            due: nextDue.toFixed(2),
-          },
-        });
+        const saleMap = new Map(allocatedSales.map((s) => [s.id, s]));
+        for (const alloc of txn.allocations) {
+          if (!alloc.saleId) continue;
+          const sale = saleMap.get(alloc.saleId);
+          if (!sale) continue;
+          const allocDec = round2(alloc.amount);
+          const nextPaid = Decimal.max(0, round2(sub(sale.paid, allocDec)));
+          const nextDue = Decimal.min(
+            round2(sale.total),
+            round2(add(sale.due, allocDec)),
+          );
+          await tx.sale.update({
+            where: { id: sale.id },
+            data: {
+              paid: nextPaid.toFixed(2),
+              due: nextDue.toFixed(2),
+            },
+          });
+        }
       }
     } else {
       // SUPPLIER_PAYMENT -> Reverse account: IN
@@ -633,27 +640,34 @@ export async function cancelPayment(
         }
       }
 
-      // Restore allocated purchases' paid & due
-      for (const alloc of txn.allocations) {
-        if (!alloc.purchaseId) continue;
-        const purchase = await tx.purchase.findUnique({
-          where: { id: alloc.purchaseId },
+      // Restore allocated purchases' paid & due (single batched lookup instead of N+1)
+      const purchaseAllocIds = txn.allocations
+        .map((a) => a.purchaseId)
+        .filter((id): id is string => Boolean(id));
+      if (purchaseAllocIds.length > 0) {
+        const allocatedPurchases = await tx.purchase.findMany({
+          where: { id: { in: purchaseAllocIds } },
           select: { id: true, paid: true, due: true, total: true },
         });
-        if (!purchase) continue;
-        const allocDec = round2(alloc.amount);
-        const nextPaid = Decimal.max(0, round2(sub(purchase.paid, allocDec)));
-        const nextDue = Decimal.min(
-          round2(purchase.total),
-          round2(add(purchase.due, allocDec)),
-        );
-        await tx.purchase.update({
-          where: { id: purchase.id },
-          data: {
-            paid: nextPaid.toFixed(2),
-            due: nextDue.toFixed(2),
-          },
-        });
+        const purchaseMap = new Map(allocatedPurchases.map((p) => [p.id, p]));
+        for (const alloc of txn.allocations) {
+          if (!alloc.purchaseId) continue;
+          const purchase = purchaseMap.get(alloc.purchaseId);
+          if (!purchase) continue;
+          const allocDec = round2(alloc.amount);
+          const nextPaid = Decimal.max(0, round2(sub(purchase.paid, allocDec)));
+          const nextDue = Decimal.min(
+            round2(purchase.total),
+            round2(add(purchase.due, allocDec)),
+          );
+          await tx.purchase.update({
+            where: { id: purchase.id },
+            data: {
+              paid: nextPaid.toFixed(2),
+              due: nextDue.toFixed(2),
+            },
+          });
+        }
       }
     }
 
@@ -921,48 +935,55 @@ export interface DuesOverviewData {
 export async function getDuesOverview(): Promise<DuesOverviewData> {
   const now = dhakaNow();
 
-  const [customers, suppliers] = await Promise.all([
-    db.customer.findMany({
-      where: { isWalkIn: false, balance: { gt: 0 } },
-      select: {
-        id: true,
-        name: true,
-        phone: true,
-        balance: true,
-        createdAt: true,
-        sales: {
-          where: { status: "POSTED", due: { gt: 0 } },
-          select: { date: true },
-          orderBy: { date: "asc" },
-          take: 1,
+  // Flat groupBy queries avoid correlated per-row subqueries on sales/purchases
+  const [customers, suppliers, oldestCustomerSales, oldestSupplierPurchases] =
+    await Promise.all([
+      db.customer.findMany({
+        where: { isWalkIn: false, balance: { gt: 0 } },
+        select: {
+          id: true,
+          name: true,
+          phone: true,
+          balance: true,
+          createdAt: true,
         },
-      },
-      orderBy: { balance: "desc" },
-    }),
-    db.supplier.findMany({
-      where: { balance: { gt: 0 } },
-      select: {
-        id: true,
-        name: true,
-        phone: true,
-        balance: true,
-        createdAt: true,
-        purchases: {
-          where: { status: "POSTED", due: { gt: 0 } },
-          select: { date: true },
-          orderBy: { date: "asc" },
-          take: 1,
+        orderBy: { balance: "desc" },
+      }),
+      db.supplier.findMany({
+        where: { balance: { gt: 0 } },
+        select: {
+          id: true,
+          name: true,
+          phone: true,
+          balance: true,
+          createdAt: true,
         },
-      },
-      orderBy: { balance: "desc" },
-    }),
-  ]);
+        orderBy: { balance: "desc" },
+      }),
+      db.sale.groupBy({
+        by: ["customerId"],
+        where: { status: "POSTED", due: { gt: 0 } },
+        _min: { date: true },
+      }),
+      db.purchase.groupBy({
+        by: ["supplierId"],
+        where: { status: "POSTED", due: { gt: 0 } },
+        _min: { date: true },
+      }),
+    ]);
+
+  const oldestSaleByCustomer = new Map(
+    oldestCustomerSales.map((g) => [g.customerId, g._min.date]),
+  );
+  const oldestPurchaseBySupplier = new Map(
+    oldestSupplierPurchases.map((g) => [g.supplierId, g._min.date]),
+  );
 
   let totalReceivable = new Decimal(0);
   const customerRows: DuePartyRow[] = customers.map((c) => {
     const bal = round2(c.balance);
     totalReceivable = add(totalReceivable, bal);
-    const oldest = c.sales[0]?.date ?? c.createdAt;
+    const oldest = oldestSaleByCustomer.get(c.id) ?? c.createdAt;
     const age = computeAgeBucket(oldest, now);
     return {
       id: c.id,
@@ -980,7 +1001,7 @@ export async function getDuesOverview(): Promise<DuesOverviewData> {
   const supplierRows: DuePartyRow[] = suppliers.map((s) => {
     const bal = round2(s.balance);
     totalPayable = add(totalPayable, bal);
-    const oldest = s.purchases[0]?.date ?? s.createdAt;
+    const oldest = oldestPurchaseBySupplier.get(s.id) ?? s.createdAt;
     const age = computeAgeBucket(oldest, now);
     return {
       id: s.id,

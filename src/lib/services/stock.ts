@@ -303,6 +303,12 @@ export async function listStock(
     andConditions.push({ stockQty: { lte: 0 } });
   }
 
+  if (params.lowStock) {
+    andConditions.push({
+      stockQty: { lte: db.product.fields.minStock },
+    });
+  }
+
   const search = params.search?.trim();
   if (search) {
     andConditions.push({
@@ -315,38 +321,54 @@ export async function listStock(
     });
   }
 
-  const allRows = await db.product.findMany({
-    where: { AND: andConditions },
-    include: {
-      category: { select: { name: true } },
-      baseUnit: { select: { id: true, nameBn: true, dimension: true } },
-      productUnits: {
-        include: {
-          unit: { select: { id: true, nameBn: true, dimension: true } },
+  const where: Prisma.ProductWhereInput = { AND: andConditions };
+
+  // Server-side pagination + lean valuation scan in parallel
+  const [totalCount, pageRows, valueRows] = await Promise.all([
+    db.product.count({ where }),
+    db.product.findMany({
+      where,
+      select: {
+        id: true,
+        sku: true,
+        name: true,
+        nameBn: true,
+        stockQty: true,
+        minStock: true,
+        avgCost: true,
+        category: { select: { name: true } },
+        baseUnit: { select: { id: true, nameBn: true, dimension: true } },
+        productUnits: {
+          select: {
+            unitId: true,
+            factor: true,
+            unit: { select: { id: true, nameBn: true, dimension: true } },
+          },
         },
       },
-    },
-    orderBy: [{ name: "asc" }],
-  });
-
-  // lowStock compares stockQty <= minStock (column-to-column filter)
-  const filtered = params.lowStock
-    ? allRows.filter((p) => toDec(p.stockQty).lte(toDec(p.minStock)))
-    : allRows;
+      orderBy: [{ name: "asc" }],
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+    }),
+    canSeeCost
+      ? db.product.findMany({
+          where,
+          select: { stockQty: true, avgCost: true },
+        })
+      : Promise.resolve([]),
+  ]);
 
   let totalValue = new Decimal(0);
   if (canSeeCost) {
-    for (const p of filtered) {
+    for (const p of valueRows) {
       totalValue = add(totalValue, round2(mul(p.stockQty, p.avgCost)));
     }
   }
 
-  const totalCount = filtered.length;
   const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
-  const slice = filtered.slice((page - 1) * pageSize, page * pageSize);
 
   return {
-    items: slice.map((p) => {
+    items: pageRows.map((p) => {
       const stockDec = toDec(p.stockQty);
       const minDec = toDec(p.minStock);
       const valueDec = round2(mul(stockDec, p.avgCost));

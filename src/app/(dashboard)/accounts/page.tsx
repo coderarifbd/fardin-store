@@ -12,6 +12,7 @@ import {
 import { requirePageRole } from "@/lib/auth-helpers";
 import { DHAKA_TZ, dhakaNow } from "@/lib/dates";
 import { formatBDT } from "@/lib/money";
+import { measurePageLoad } from "@/lib/perf";
 import {
   getTodayCashSummary,
   listAccountsWithTodaySummary,
@@ -22,7 +23,9 @@ async function AccountsContent() {
 
   // CASHIER sees NO account balances except "আজকের ক্যাশ"
   if (user.role === "CASHIER") {
-    const cash = await getTodayCashSummary();
+    const cash = await measurePageLoad("/accounts (cashier)", () =>
+      getTodayCashSummary(),
+    );
     return (
       <div className="mx-auto max-w-xl space-y-4">
         <div>
@@ -69,7 +72,9 @@ async function AccountsContent() {
     );
   }
 
-  const accounts = await listAccountsWithTodaySummary();
+  const accounts = await measurePageLoad("/accounts", () =>
+    listAccountsWithTodaySummary(),
+  );
   const todayYmd = formatInTimeZone(dhakaNow(), DHAKA_TZ, "yyyy-MM-dd");
 
   return (

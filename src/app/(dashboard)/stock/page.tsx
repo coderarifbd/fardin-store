@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { StockTable } from "@/components/tables/stock-table";
 import { requirePageRole } from "@/lib/auth-helpers";
 import { db } from "@/lib/db";
+import { measurePageLoad } from "@/lib/perf";
 import { listStock } from "@/lib/services/stock";
 
 interface StockPageProps {
@@ -24,16 +25,24 @@ async function StockContent({ searchParams }: StockPageProps) {
   const zeroStock = sp.zero === "1";
   const page = Math.max(1, Number.parseInt(sp.page ?? "1", 10) || 1);
 
-  const [result, categories] = await Promise.all([
-    listStock(
-      { search, categoryId: categoryId || undefined, lowStock, zeroStock, page },
-      user.role,
-    ),
-    db.category.findMany({
-      select: { id: true, name: true },
-      orderBy: { name: "asc" },
-    }),
-  ]);
+  const [result, categories] = await measurePageLoad("/stock", () =>
+    Promise.all([
+      listStock(
+        {
+          search,
+          categoryId: categoryId || undefined,
+          lowStock,
+          zeroStock,
+          page,
+        },
+        user.role,
+      ),
+      db.category.findMany({
+        select: { id: true, name: true },
+        orderBy: { name: "asc" },
+      }),
+    ]),
+  );
 
   return (
     <StockTable

@@ -1,5 +1,10 @@
-import ExcelJS from "exceljs";
+import type ExcelJS from "exceljs";
 import { formatInTimeZone } from "date-fns-tz";
+
+async function loadExcelJS() {
+  const mod = await import("exceljs");
+  return mod.default;
+}
 import type { Prisma, Role } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { DHAKA_TZ, dhakaNow, formatDateBn } from "@/lib/dates";
@@ -172,6 +177,7 @@ export async function exportProductsExcel(
     products = products.filter((p) => toDec(p.stockQty).lte(toDec(p.minStock)));
   }
 
+  const ExcelJS = await loadExcelJS();
   const wb = new ExcelJS.Workbook();
   wb.creator = "ফারদিন স্টোর";
   wb.created = dhakaNow();
@@ -300,6 +306,7 @@ export async function exportCustomersExcel(
     lastSales.map((s) => [s.customerId, s._max.date]),
   );
 
+  const ExcelJS = await loadExcelJS();
   const wb = new ExcelJS.Workbook();
   wb.creator = "ফারদিন স্টোর";
   wb.created = dhakaNow();
@@ -368,6 +375,7 @@ export async function exportSuppliersExcel(
     lastPurchases.map((p) => [p.supplierId, p._max.date]),
   );
 
+  const ExcelJS = await loadExcelJS();
   const wb = new ExcelJS.Workbook();
   wb.creator = "ফারদিন স্টোর";
   wb.created = dhakaNow();

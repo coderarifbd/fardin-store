@@ -889,7 +889,14 @@ export async function listExpenses(
     db.expense.count({ where }),
     db.expense.findMany({
       where,
-      include: {
+      select: {
+        id: true,
+        date: true,
+        categoryId: true,
+        accountId: true,
+        amount: true,
+        note: true,
+        status: true,
         category: { select: { name: true } },
         account: { select: { name: true } },
         createdBy: { select: { name: true } },

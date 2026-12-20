@@ -1,7 +1,9 @@
 import { Suspense } from "react";
+import { connection } from "next/server";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { requireUser } from "@/lib/auth-helpers";
 import { dhakaNow, formatDateBn } from "@/lib/dates";
+import { measurePageLoad } from "@/lib/perf";
 import { getShopName } from "@/lib/services/setting";
 
 async function DashboardLayoutInner({
@@ -9,8 +11,10 @@ async function DashboardLayoutInner({
 }: {
   children: React.ReactNode;
 }) {
-  const user = await requireUser();
-  const shopName = await getShopName();
+  await connection();
+  const [user, shopName] = await measurePageLoad("layout", () =>
+    Promise.all([requireUser(), getShopName()]),
+  );
   const currentDateBn = formatDateBn(dhakaNow());
 
   return (

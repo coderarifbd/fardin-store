@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { PartiesTable } from "@/components/tables/parties-table";
 import { requirePageRole } from "@/lib/auth-helpers";
+import { measurePageLoad } from "@/lib/perf";
 import { listCustomers, PARTIES_PAGE_SIZE } from "@/lib/services/party";
 
 interface CustomersPageProps {
@@ -21,13 +22,15 @@ async function CustomersContent({ searchParams }: CustomersPageProps) {
   const showInactive = sp.inactive === "1";
   const page = Math.max(1, Number(sp.page) || 1);
 
-  const result = await listCustomers({
-    search,
-    dueOnly,
-    showInactive,
-    page,
-    pageSize: PARTIES_PAGE_SIZE,
-  });
+  const result = await measurePageLoad("/customers", () =>
+    listCustomers({
+      search,
+      dueOnly,
+      showInactive,
+      page,
+      pageSize: PARTIES_PAGE_SIZE,
+    }),
+  );
 
   const isManagerPlus = user.role === "OWNER" || user.role === "MANAGER";
 

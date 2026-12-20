@@ -3,6 +3,7 @@ import { formatInTimeZone } from "date-fns-tz";
 import { EmployeesListView } from "@/components/employees/employees-list-view";
 import { requirePageRole } from "@/lib/auth-helpers";
 import { DHAKA_TZ, dhakaNow } from "@/lib/dates";
+import { measurePageLoad } from "@/lib/perf";
 import { listEmployees } from "@/lib/services/employees";
 
 interface EmployeesPageProps {
@@ -15,7 +16,9 @@ async function EmployeesContent({ searchParams }: EmployeesPageProps) {
   const search = sp.q?.trim() ?? "";
   const showInactive = sp.inactive === "1";
 
-  const data = await listEmployees({ showInactive, search });
+  const data = await measurePageLoad("/employees", () =>
+    listEmployees({ showInactive, search }),
+  );
   const todayYmd = formatInTimeZone(dhakaNow(), DHAKA_TZ, "yyyy-MM-dd");
 
   return (

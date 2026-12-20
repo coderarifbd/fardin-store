@@ -5,6 +5,7 @@ import type { DocStatus } from "@/generated/prisma/client";
 import { requirePageRole } from "@/lib/auth-helpers";
 import { dayRange, DHAKA_TZ, dhakaNow } from "@/lib/dates";
 import { db } from "@/lib/db";
+import { measurePageLoad } from "@/lib/perf";
 import { listSales, SALES_PAGE_SIZE } from "@/lib/services/sale";
 
 interface SalesPageProps {
@@ -36,33 +37,35 @@ async function SalesContent({ searchParams }: SalesPageProps) {
   const page = Math.max(1, Number(sp.page) || 1);
   const canManage = user.role === "OWNER" || user.role === "MANAGER";
 
-  const [result, customers, cashiers] = await Promise.all([
-    listSales(
-      {
-        range: {
-          start: dayRange(from).start,
-          end: dayRange(to).end,
+  const [result, customers, cashiers] = await measurePageLoad("/sales", () =>
+    Promise.all([
+      listSales(
+        {
+          range: {
+            start: dayRange(from).start,
+            end: dayRange(to).end,
+          },
+          customerId: customerId || undefined,
+          cashierId: canManage && cashierId ? cashierId : undefined,
+          status,
+          search,
+          page,
+          pageSize: SALES_PAGE_SIZE,
         },
-        customerId: customerId || undefined,
-        cashierId: canManage && cashierId ? cashierId : undefined,
-        status,
-        search,
-        page,
-        pageSize: SALES_PAGE_SIZE,
-      },
-      { id: user.id, role: user.role },
-    ),
-    db.customer.findMany({
-      select: { id: true, name: true },
-      orderBy: [{ isWalkIn: "desc" }, { name: "asc" }],
-    }),
-    canManage
-      ? db.user.findMany({
-          select: { id: true, name: true },
-          orderBy: { name: "asc" },
-        })
-      : Promise.resolve([]),
-  ]);
+        { id: user.id, role: user.role },
+      ),
+      db.customer.findMany({
+        select: { id: true, name: true },
+        orderBy: [{ isWalkIn: "desc" }, { name: "asc" }],
+      }),
+      canManage
+        ? db.user.findMany({
+            select: { id: true, name: true },
+            orderBy: { name: "asc" },
+          })
+        : Promise.resolve([]),
+    ]),
+  );
 
   return (
     <SalesTable

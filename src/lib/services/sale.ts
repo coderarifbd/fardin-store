@@ -869,72 +869,45 @@ export interface PosAccountOption {
   type: AccountType;
 }
 
-export async function getPosOptions(): Promise<{
-  products: PosProductOption[];
-  topProductIds: string[];
-  customers: PosCustomerOption[];
-  accounts: PosAccountOption[];
-  allowNegativeStock: boolean;
-  cashierMaxDiscountPct: string;
-}> {
-  const [products, topSoldGroups, customers, accounts, setting] =
-    await Promise.all([
-      db.product.findMany({
-        where: { isActive: true },
-        include: {
-          baseUnit: { select: { id: true, nameBn: true, dimension: true } },
-          productUnits: {
-            include: {
-              unit: {
-                select: {
-                  id: true,
-                  name: true,
-                  nameBn: true,
-                  dimension: true,
-                  allowFraction: true,
-                },
-              },
-            },
-            orderBy: { factor: "asc" },
-          },
-        },
-        orderBy: { name: "asc" },
-      }),
-      db.saleItem.groupBy({
-        by: ["productId"],
-        where: { sale: { status: "POSTED" } },
-        _count: { id: true },
-        orderBy: { _count: { id: "desc" } },
-        take: 12,
-      }),
-      db.customer.findMany({
-        where: { isActive: true },
+const POS_PRODUCT_SELECT = {
+  id: true,
+  sku: true,
+  barcode: true,
+  name: true,
+  nameBn: true,
+  baseUnitId: true,
+  stockQty: true,
+  minStock: true,
+  baseUnit: { select: { id: true, nameBn: true, dimension: true } },
+  productUnits: {
+    select: {
+      unitId: true,
+      factor: true,
+      salePrice: true,
+      isDefaultSale: true,
+      unit: {
         select: {
           id: true,
           name: true,
-          phone: true,
-          isWalkIn: true,
-          balance: true,
+          nameBn: true,
+          dimension: true,
+          allowFraction: true,
         },
-        orderBy: [{ isWalkIn: "desc" }, { name: "asc" }],
-      }),
-      db.account.findMany({
-        where: { isActive: true },
-        select: { id: true, name: true, type: true },
-        orderBy: { name: "asc" },
-      }),
-      db.setting.findFirst({
-        select: {
-          allowNegativeStock: true,
-          cashierMaxDiscountPct: true,
-          defaultSaleUnitMode: true,
-        },
-      }),
-    ]);
+      },
+    },
+    orderBy: { factor: "asc" as const },
+  },
+} satisfies Prisma.ProductSelect;
 
-  const useBaseAsDefaultSale = setting?.defaultSaleUnitMode === "BASE_UNIT";
+type PosProductRow = Prisma.ProductGetPayload<{
+  select: typeof POS_PRODUCT_SELECT;
+}>;
 
-  const mappedProducts: PosProductOption[] = products.map((p) => {
+function mapPosProducts(
+  rows: PosProductRow[],
+  useBaseAsDefaultSale: boolean,
+): PosProductOption[] {
+  return rows.map((p) => {
     const stockDec = toDec(p.stockQty);
     const minDec = toDec(p.minStock);
     const basePu = p.productUnits.find((u) => u.unitId === p.baseUnitId);
@@ -983,13 +956,129 @@ export async function getPosOptions(): Promise<{
       units,
     };
   });
+}
+
+export async function searchPosProducts(
+  query: string,
+  limit = 20,
+): Promise<PosProductOption[]> {
+  const q = query.trim();
+  if (!q) return [];
+
+  const cappedLimit = Math.min(Math.max(1, limit), 20);
+  const [rows, setting] = await Promise.all([
+    db.product.findMany({
+      where: {
+        isActive: true,
+        OR: [
+          { barcode: { equals: q, mode: "insensitive" } },
+          { sku: { equals: q, mode: "insensitive" } },
+          { name: { contains: q, mode: "insensitive" } },
+          { nameBn: { contains: q, mode: "insensitive" } },
+          { sku: { contains: q, mode: "insensitive" } },
+          { barcode: { contains: q, mode: "insensitive" } },
+        ],
+      },
+      select: POS_PRODUCT_SELECT,
+      orderBy: { name: "asc" },
+      take: cappedLimit,
+    }),
+    db.setting.findFirst({
+      select: { defaultSaleUnitMode: true },
+    }),
+  ]);
+
+  const useBaseAsDefaultSale = setting?.defaultSaleUnitMode === "BASE_UNIT";
+  const mapped = mapPosProducts(rows, useBaseAsDefaultSale);
+
+  // Bubble exact barcode / SKU matches to the top for instant scanner hits
+  const qLower = q.toLowerCase();
+  mapped.sort((a, b) => {
+    const aExact =
+      a.barcode?.toLowerCase() === qLower || a.sku.toLowerCase() === qLower
+        ? 0
+        : 1;
+    const bExact =
+      b.barcode?.toLowerCase() === qLower || b.sku.toLowerCase() === qLower
+        ? 0
+        : 1;
+    return aExact - bExact;
+  });
+
+  return mapped;
+}
+
+export async function getPosOptions(): Promise<{
+  products: PosProductOption[];
+  topProductIds: string[];
+  customers: PosCustomerOption[];
+  accounts: PosAccountOption[];
+  allowNegativeStock: boolean;
+  cashierMaxDiscountPct: string;
+}> {
+  const [initialProducts, topSoldGroups, customers, accounts, setting] =
+    await Promise.all([
+      db.product.findMany({
+        where: { isActive: true },
+        select: POS_PRODUCT_SELECT,
+        orderBy: { name: "asc" },
+        take: 20,
+      }),
+      db.saleItem.groupBy({
+        by: ["productId"],
+        where: { sale: { status: "POSTED" } },
+        _count: { id: true },
+        orderBy: { _count: { id: "desc" } },
+        take: 12,
+      }),
+      db.customer.findMany({
+        where: { isActive: true },
+        select: {
+          id: true,
+          name: true,
+          phone: true,
+          isWalkIn: true,
+          balance: true,
+        },
+        orderBy: [{ isWalkIn: "desc" }, { name: "asc" }],
+      }),
+      db.account.findMany({
+        where: { isActive: true },
+        select: { id: true, name: true, type: true },
+        orderBy: { name: "asc" },
+      }),
+      db.setting.findFirst({
+        select: {
+          allowNegativeStock: true,
+          cashierMaxDiscountPct: true,
+          defaultSaleUnitMode: true,
+        },
+      }),
+    ]);
+
+  const initialIds = new Set(initialProducts.map((p) => p.id));
+  const missingTopIds = topSoldGroups
+    .map((g) => g.productId)
+    .filter((id) => !initialIds.has(id));
+
+  const extraTopProducts =
+    missingTopIds.length > 0
+      ? await db.product.findMany({
+          where: { id: { in: missingTopIds }, isActive: true },
+          select: POS_PRODUCT_SELECT,
+        })
+      : [];
+
+  const allLoadedRows = [...initialProducts, ...extraTopProducts];
+  const useBaseAsDefaultSale = setting?.defaultSaleUnitMode === "BASE_UNIT";
+  const mappedProducts = mapPosProducts(allLoadedRows, useBaseAsDefaultSale);
 
   const activeSet = new Set(mappedProducts.map((p) => p.id));
   const rankedIds = topSoldGroups
     .map((g) => g.productId)
     .filter((id) => activeSet.has(id));
 
-  // Pad up to 12 products with remaining active products
+  // Pad up to 12 products with remaining initial active products
   for (const p of mappedProducts) {
     if (rankedIds.length >= 12) break;
     if (!rankedIds.includes(p.id)) {
@@ -1100,7 +1189,16 @@ export async function listSales(
     }),
     db.sale.findMany({
       where,
-      include: {
+      select: {
+        id: true,
+        invoiceNo: true,
+        date: true,
+        customerId: true,
+        total: true,
+        paid: true,
+        due: true,
+        grossProfit: true,
+        status: true,
         customer: { select: { name: true } },
         createdBy: { select: { name: true } },
         items: { select: { qtyBase: true } },

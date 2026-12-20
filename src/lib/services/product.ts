@@ -271,12 +271,12 @@ export async function listProducts(
   }
 
   if (params.categoryId) {
-    const children = await db.category.findMany({
-      where: { parentId: params.categoryId },
-      select: { id: true },
+    andConditions.push({
+      OR: [
+        { categoryId: params.categoryId },
+        { category: { parentId: params.categoryId } },
+      ],
     });
-    const categoryIds = [params.categoryId, ...children.map((c) => c.id)];
-    andConditions.push({ categoryId: { in: categoryIds } });
   }
 
   if (params.brandId) {
@@ -302,12 +302,29 @@ export async function listProducts(
     db.product.count({ where }),
     db.product.findMany({
       where,
-      include: {
-        category: { include: { parent: { select: { name: true } } } },
+      select: {
+        id: true,
+        sku: true,
+        barcode: true,
+        name: true,
+        nameBn: true,
+        baseUnitId: true,
+        stockQty: true,
+        minStock: true,
+        isActive: true,
+        category: {
+          select: {
+            name: true,
+            parent: { select: { name: true } },
+          },
+        },
         brand: { select: { name: true } },
         baseUnit: { select: { id: true, nameBn: true, dimension: true } },
         productUnits: {
-          include: {
+          select: {
+            unitId: true,
+            factor: true,
+            salePrice: true,
             unit: { select: { id: true, nameBn: true, dimension: true } },
           },
         },

@@ -16,6 +16,7 @@ import {
 } from "@/lib/dates";
 import { formatYearMonthBn } from "@/lib/employee-labels";
 import { toBanglaDigits } from "@/lib/money";
+import { measurePageLoad } from "@/lib/perf";
 import {
   getCashFlow,
   getDayClosing,
@@ -29,7 +30,7 @@ import {
   getStockValuation,
   getTrend,
 } from "@/lib/services/report";
-import { getFullSettings, getShopInfo } from "@/lib/services/setting";
+import { getFullSettings, type ShopInfo } from "@/lib/services/setting";
 
 const VALID_TABS = new Set<ReportTabKey>([
   "daily",
@@ -93,15 +94,12 @@ async function ReportsContent({ searchParams }: ReportsPageProps) {
   const monthYm = sp.month && ymRe.test(sp.month) ? sp.month : curYm;
   const yearStr = sp.year && yearRe.test(sp.year) ? sp.year : String(curYear);
 
-  const [shop, fullSettings] = await Promise.all([
-    getShopInfo(),
-    getFullSettings(),
-  ]);
-  const fiscalStartMonth = fullSettings.fiscalYearStartMonth;
-
   const hasCustom = Boolean(
     sp.from && sp.to && ymdRe.test(sp.from) && ymdRe.test(sp.to),
   );
+
+  // Start settings fetch immediately — only await before report queries if yearly needs fiscalStartMonth
+  const fullSettingsPromise = getFullSettings();
 
   let rangeStart: Date;
   let rangeEnd: Date;
@@ -131,6 +129,7 @@ async function ReportsContent({ searchParams }: ReportsPageProps) {
     toYmd = formatInTimeZone(r.end, DHAKA_TZ, "yyyy-MM-dd");
     rangeLabelBn = formatYearMonthBn(monthYm);
   } else if (tab === "yearly") {
+    const fiscalStartMonth = (await fullSettingsPromise).fiscalYearStartMonth;
     const yNum = Number(yearStr);
     const r = fiscalYearRange(yNum, fiscalStartMonth);
     rangeStart = r.start;
@@ -179,44 +178,61 @@ async function ReportsContent({ searchParams }: ReportsPageProps) {
     },
   };
 
-  if (tab === "daily") {
-    const [dayClosing, pnl] = await Promise.all([
-      getDayClosing(dateYmd),
-      getProfitAndLoss(rangeStart, rangeEnd),
-    ]);
-    payload.dayClosing = dayClosing;
-    payload.pnl = pnl;
-  } else if (tab === "monthly") {
-    const [pnl, trend] = await Promise.all([
-      getProfitAndLoss(rangeStart, rangeEnd),
-      getTrend(rangeStart, rangeEnd, "day"),
-    ]);
-    payload.pnl = pnl;
-    payload.trend = trend;
-  } else if (tab === "yearly") {
-    const [pnl, trend] = await Promise.all([
-      getProfitAndLoss(rangeStart, rangeEnd),
-      getTrend(rangeStart, rangeEnd, "month"),
-    ]);
-    payload.pnl = pnl;
-    payload.trend = trend;
-  } else if (tab === "products") {
-    payload.products = await getSalesByProduct(rangeStart, rangeEnd);
-  } else if (tab === "customers") {
-    payload.customers = await getSalesByCustomer(rangeStart, rangeEnd);
-  } else if (tab === "cashiers") {
-    payload.cashiers = await getSalesByCashier(rangeStart, rangeEnd);
-  } else if (tab === "suppliers") {
-    payload.suppliers = await getPurchasesBySupplier(rangeStart, rangeEnd);
-  } else if (tab === "expenses") {
-    payload.expenses = await getExpensesByCategory(rangeStart, rangeEnd);
-  } else if (tab === "stock") {
-    payload.stock = await getStockValuation();
-  } else if (tab === "dues") {
-    payload.dues = await getDues();
-  } else if (tab === "cashflow") {
-    payload.cashFlow = await getCashFlow(rangeStart, rangeEnd);
-  }
+  const fullSettings = await measurePageLoad(`/reports?tab=${tab}`, async () => {
+    const reportPromise = (async () => {
+      if (tab === "daily") {
+        const [dayClosing, pnl] = await Promise.all([
+          getDayClosing(dateYmd),
+          getProfitAndLoss(rangeStart, rangeEnd),
+        ]);
+        payload.dayClosing = dayClosing;
+        payload.pnl = pnl;
+      } else if (tab === "monthly") {
+        const [pnl, trend] = await Promise.all([
+          getProfitAndLoss(rangeStart, rangeEnd),
+          getTrend(rangeStart, rangeEnd, "day"),
+        ]);
+        payload.pnl = pnl;
+        payload.trend = trend;
+      } else if (tab === "yearly") {
+        const [pnl, trend] = await Promise.all([
+          getProfitAndLoss(rangeStart, rangeEnd),
+          getTrend(rangeStart, rangeEnd, "month"),
+        ]);
+        payload.pnl = pnl;
+        payload.trend = trend;
+      } else if (tab === "products") {
+        payload.products = await getSalesByProduct(rangeStart, rangeEnd);
+      } else if (tab === "customers") {
+        payload.customers = await getSalesByCustomer(rangeStart, rangeEnd);
+      } else if (tab === "cashiers") {
+        payload.cashiers = await getSalesByCashier(rangeStart, rangeEnd);
+      } else if (tab === "suppliers") {
+        payload.suppliers = await getPurchasesBySupplier(rangeStart, rangeEnd);
+      } else if (tab === "expenses") {
+        payload.expenses = await getExpensesByCategory(rangeStart, rangeEnd);
+      } else if (tab === "stock") {
+        payload.stock = await getStockValuation();
+      } else if (tab === "dues") {
+        payload.dues = await getDues();
+      } else if (tab === "cashflow") {
+        payload.cashFlow = await getCashFlow(rangeStart, rangeEnd);
+      }
+    })();
+
+    const [settings] = await Promise.all([fullSettingsPromise, reportPromise]);
+    return settings;
+  });
+
+  const shop: ShopInfo = {
+    shopName: fullSettings.shopName,
+    address: fullSettings.address,
+    phone: fullSettings.phone,
+    logoUrl: fullSettings.logoUrl,
+    memoFooter: fullSettings.memoFooter,
+    showBanglaDigitsOnMemo: fullSettings.showBanglaDigitsOnMemo,
+    defaultPrintSize: fullSettings.defaultPrintSize,
+  };
 
   return (
     <ReportsView

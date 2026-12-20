@@ -4,6 +4,7 @@ import { ExpensesView } from "@/components/expenses/expenses-view";
 import { requirePageRole } from "@/lib/auth-helpers";
 import { db } from "@/lib/db";
 import { dayRange, DHAKA_TZ, dhakaNow, monthRange } from "@/lib/dates";
+import { measurePageLoad } from "@/lib/perf";
 import {
   currentDhakaYearMonth,
   getPendingRecurringExpenses,
@@ -63,29 +64,33 @@ async function ExpensesContent({ searchParams }: ExpensesPageProps) {
   const canManage = !isCashier;
 
   const [listResult, pendingRecurring, allCategories, accounts] =
-    await Promise.all([
-      listExpenses(
-        {
-          range,
-          categoryId: categoryId || undefined,
-          accountId: accountId || undefined,
-          search: search || undefined,
-          page,
-        },
-        { id: user.id, role: user.role },
-      ),
-      canManage ? getPendingRecurringExpenses(currentMonth) : Promise.resolve([]),
-      db.expenseCategory.findMany({
-        select: { id: true, name: true },
-        orderBy: { name: "asc" },
-      }),
-      canManage
-        ? db.account.findMany({
-            select: { id: true, name: true },
-            orderBy: { name: "asc" },
-          })
-        : Promise.resolve([]),
-    ]);
+    await measurePageLoad("/expenses", () =>
+      Promise.all([
+        listExpenses(
+          {
+            range,
+            categoryId: categoryId || undefined,
+            accountId: accountId || undefined,
+            search: search || undefined,
+            page,
+          },
+          { id: user.id, role: user.role },
+        ),
+        canManage
+          ? getPendingRecurringExpenses(currentMonth)
+          : Promise.resolve([]),
+        db.expenseCategory.findMany({
+          select: { id: true, name: true },
+          orderBy: { name: "asc" },
+        }),
+        canManage
+          ? db.account.findMany({
+              select: { id: true, name: true },
+              orderBy: { name: "asc" },
+            })
+          : Promise.resolve([]),
+      ]),
+    );
 
   const categories = isCashier
     ? allCategories.filter((c) => isCategoryAllowedForCashier(c.name))

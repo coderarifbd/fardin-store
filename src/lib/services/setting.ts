@@ -1,3 +1,4 @@
+import { cache } from "react";
 import Decimal from "decimal.js";
 import { db } from "@/lib/db";
 import { round2, toDec } from "@/lib/money";
@@ -66,7 +67,7 @@ function mapSaleUnitMode(
   return val === "BASE_UNIT" ? "BASE_UNIT" : "PRODUCT_DEFAULT";
 }
 
-export async function getShopName(): Promise<string> {
+export const getShopName = cache(async (): Promise<string> => {
   try {
     const setting = await db.setting.findFirst({
       select: { shopName: true },
@@ -75,9 +76,9 @@ export async function getShopName(): Promise<string> {
   } catch {
     return DEFAULT_SHOP_NAME;
   }
-}
+});
 
-export async function getShopInfo(): Promise<ShopInfo> {
+export const getShopInfo = cache(async (): Promise<ShopInfo> => {
   try {
     const setting = await db.setting.findFirst({
       select: {
@@ -110,11 +111,41 @@ export async function getShopInfo(): Promise<ShopInfo> {
       defaultPrintSize: "80mm",
     };
   }
-}
+});
+
+const getCachedFullSettings = cache(async (): Promise<FullSettingData> => {
+  const setting = await db.setting.findFirst();
+  if (!setting) {
+    return { ...DEFAULT_FULL_SETTING };
+  }
+
+  return {
+    id: setting.id,
+    shopName: setting.shopName,
+    address: setting.address,
+    phone: setting.phone,
+    logoUrl: setting.logoUrl ?? null,
+    memoFooter: setting.memoFooter ?? null,
+    invoicePrefix: setting.invoicePrefix,
+    purchasePrefix: setting.purchasePrefix,
+    currency: setting.currency,
+    showBanglaDigitsOnMemo: setting.showBanglaDigitsOnMemo,
+    defaultPrintSize: mapPrintSize(setting.defaultPrintSize),
+    allowNegativeStock: setting.allowNegativeStock,
+    cashierMaxDiscountPct: round2(setting.cashierMaxDiscountPct).toFixed(2),
+    cashierExpenseLimit: round2(setting.cashierExpenseLimit).toFixed(2),
+    defaultSaleUnitMode: mapSaleUnitMode(setting.defaultSaleUnitMode),
+    fiscalYearStartMonth: setting.fiscalYearStartMonth,
+    defaultLowStock: toDec(setting.defaultLowStock).toString(),
+  };
+});
 
 export async function getFullSettings(
   prismaClient: typeof db = db,
 ): Promise<FullSettingData> {
+  if (prismaClient === db) {
+    return getCachedFullSettings();
+  }
   const setting = await prismaClient.setting.findFirst();
   if (!setting) {
     return { ...DEFAULT_FULL_SETTING };

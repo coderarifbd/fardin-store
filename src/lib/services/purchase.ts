@@ -987,7 +987,18 @@ export async function listPurchases(params: {
     }),
     db.purchase.findMany({
       where,
-      include: { supplier: { select: { name: true } } },
+      select: {
+        id: true,
+        invoiceNo: true,
+        supplierMemoNo: true,
+        date: true,
+        supplierId: true,
+        total: true,
+        paid: true,
+        due: true,
+        status: true,
+        supplier: { select: { name: true } },
+      },
       orderBy: [{ date: "desc" }, { createdAt: "desc" }],
       skip: (page - 1) * pageSize,
       take: pageSize,
@@ -1234,10 +1245,21 @@ export async function getPurchaseFormOptions(): Promise<{
     }),
     db.product.findMany({
       where: { isActive: true },
-      include: {
+      select: {
+        id: true,
+        sku: true,
+        barcode: true,
+        name: true,
+        nameBn: true,
+        baseUnitId: true,
+        stockQty: true,
         baseUnit: { select: { id: true, nameBn: true, dimension: true } },
         productUnits: {
-          include: {
+          select: {
+            unitId: true,
+            factor: true,
+            purchasePrice: true,
+            isDefaultPurchase: true,
             unit: {
               select: {
                 id: true,

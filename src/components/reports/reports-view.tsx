@@ -1,15 +1,34 @@
 "use client";
 
 import { useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Calendar, Download, Printer } from "lucide-react";
 import { PrintDocument } from "@/components/print/print-document";
-import {
-  TrendLineChart,
-  YearlyBarChart,
-} from "@/components/reports/report-charts";
 import { Button } from "@/components/ui/button";
+
+const TrendLineChart = dynamic(
+  () =>
+    import("@/components/reports/report-charts").then(
+      (mod) => mod.TrendLineChart,
+    ),
+  {
+    ssr: false,
+    loading: () => <div className="h-72 animate-pulse rounded-lg bg-muted" />,
+  },
+);
+
+const YearlyBarChart = dynamic(
+  () =>
+    import("@/components/reports/report-charts").then(
+      (mod) => mod.YearlyBarChart,
+    ),
+  {
+    ssr: false,
+    loading: () => <div className="h-72 animate-pulse rounded-lg bg-muted" />,
+  },
+);
 import {
   Card,
   CardContent,

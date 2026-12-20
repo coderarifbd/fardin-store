@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import ExcelJS from "exceljs";
+import type ExcelJS from "exceljs";
 import { formatInTimeZone } from "date-fns-tz";
 import { getCurrentUser } from "@/lib/auth-helpers";
 import {
@@ -175,6 +175,7 @@ export async function GET(req: NextRequest) {
   ]);
   const ctx = resolveRangeFromParams(sp, fullSettings.fiscalYearStartMonth);
 
+  const ExcelJS = (await import("exceljs")).default;
   const wb = new ExcelJS.Workbook();
   wb.creator = shop.shopName;
   wb.created = new Date();

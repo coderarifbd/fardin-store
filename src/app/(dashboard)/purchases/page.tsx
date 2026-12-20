@@ -5,6 +5,7 @@ import type { DocStatus } from "@/generated/prisma/client";
 import { requirePageRole } from "@/lib/auth-helpers";
 import { dayRange, DHAKA_TZ, dhakaNow, monthRange } from "@/lib/dates";
 import { db } from "@/lib/db";
+import { measurePageLoad } from "@/lib/perf";
 import { listPurchases, PURCHASES_PAGE_SIZE } from "@/lib/services/purchase";
 
 interface PurchasesPageProps {
@@ -45,23 +46,25 @@ async function PurchasesContent({ searchParams }: PurchasesPageProps) {
   const search = sp.q ?? "";
   const page = Math.max(1, Number(sp.page) || 1);
 
-  const [result, suppliers] = await Promise.all([
-    listPurchases({
-      range: {
-        start: dayRange(from).start,
-        end: dayRange(to).end,
-      },
-      supplierId: supplierId || undefined,
-      status,
-      search,
-      page,
-      pageSize: PURCHASES_PAGE_SIZE,
-    }),
-    db.supplier.findMany({
-      select: { id: true, name: true, phone: true },
-      orderBy: { name: "asc" },
-    }),
-  ]);
+  const [result, suppliers] = await measurePageLoad("/purchases", () =>
+    Promise.all([
+      listPurchases({
+        range: {
+          start: dayRange(from).start,
+          end: dayRange(to).end,
+        },
+        supplierId: supplierId || undefined,
+        status,
+        search,
+        page,
+        pageSize: PURCHASES_PAGE_SIZE,
+      }),
+      db.supplier.findMany({
+        select: { id: true, name: true, phone: true },
+        orderBy: { name: "asc" },
+      }),
+    ]),
+  );
 
   return (
     <PurchasesTable
