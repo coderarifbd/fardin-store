@@ -10,6 +10,7 @@ import {
   Loader2,
   Pencil,
   Printer,
+  RotateCcw,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -19,6 +20,13 @@ import {
 import { PrintDocument } from "@/components/print/print-document";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -32,7 +40,7 @@ import { LinkButton } from "@/components/ui/link-button";
 import { Textarea } from "@/components/ui/textarea";
 import type { DocStatus } from "@/generated/prisma/client";
 import { formatDateBn } from "@/lib/dates";
-import { formatBDTBn, toBanglaDigits, toDec } from "@/lib/money";
+import { formatBDT, formatBDTBn, toBanglaDigits, toDec } from "@/lib/money";
 import type { PurchaseDetailData } from "@/lib/services/purchase";
 import type { ShopInfo } from "@/lib/services/setting";
 
@@ -166,7 +174,17 @@ export function PurchaseView({ purchase, shop }: PurchaseViewProps) {
             </>
           )}
 
-          {purchase.status === "POSTED" && (
+          {purchase.hasReturnableItems && (
+            <LinkButton
+              variant="outline"
+              href={`/purchases/${purchase.id}/return`}
+            >
+              <RotateCcw className="mr-1.5 size-4" />
+              সাপ্লায়ারকে ফেরত
+            </LinkButton>
+          )}
+
+          {purchase.status === "POSTED" && purchase.returns.length === 0 && (
             <Button
               type="button"
               variant="destructive"
@@ -337,6 +355,57 @@ export function PurchaseView({ purchase, shop }: PurchaseViewProps) {
           )}
         </div>
       </PrintDocument>
+
+      {/* Purchase Returns History (screen only) */}
+      {purchase.returns.length > 0 && (
+        <Card className="print:hidden">
+          <CardHeader>
+            <CardTitle className="text-base">ক্রয় ফেরত তালিকা</CardTitle>
+            <CardDescription>
+              এই ক্রয়ের বিপরীতে মোট{" "}
+              {toBanglaDigits(String(purchase.returns.length))} টি ফেরত এন্ট্রি
+              রয়েছে
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {purchase.returns.map((ret) => (
+              <div
+                key={ret.id}
+                className="space-y-2 rounded-lg border p-3 sm:p-4"
+              >
+                <div>
+                  <p className="text-sm font-semibold">
+                    {formatDateBn(ret.date, { withTime: true })} • মোট ফেরত:{" "}
+                    <span className="font-mono text-destructive">
+                      {formatBDT(ret.total)}
+                    </span>
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    এন্ট্রি: {ret.createdByName}
+                    {ret.note ? ` • ${ret.note}` : ""}
+                  </p>
+                </div>
+                <div className="divide-y rounded-md border bg-muted/20 text-xs sm:text-sm">
+                  {ret.items.map((ri, idx) => (
+                    <div
+                      key={idx}
+                      className="flex items-center justify-between gap-2 px-3 py-1.5"
+                    >
+                      <span>{ri.productNameBn || ri.productName}</span>
+                      <span className="font-mono text-muted-foreground">
+                        {toBanglaDigits(ri.qty)} {ri.unitNameBn} —{" "}
+                        <strong className="text-foreground">
+                          {formatBDT(ri.amount)}
+                        </strong>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
 
       {/* Cancel Dialog */}
       <Dialog open={cancelOpen} onOpenChange={setCancelOpen}>

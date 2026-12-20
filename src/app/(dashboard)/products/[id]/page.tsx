@@ -18,21 +18,11 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import type { MovementType } from "@/generated/prisma/client";
 import { requirePageRole } from "@/lib/auth-helpers";
 import { formatDateBn } from "@/lib/dates";
 import { formatBDTBn, mul, round2, toBanglaDigits, toDec } from "@/lib/money";
 import { getProductDetail } from "@/lib/services/product";
-
-const MOVEMENT_TYPE_BN: Record<MovementType, string> = {
-  OPENING: "শুরুর স্টক",
-  PURCHASE: "ক্রয়",
-  SALE: "বিক্রয়",
-  SALE_RETURN: "বিক্রয় রিটার্ন",
-  PURCHASE_RETURN: "ক্রয় রিটার্ন",
-  ADJUSTMENT: "স্টক সমন্বয়",
-  DAMAGE: "ক্ষতিগ্রস্ত",
-};
+import { MOVEMENT_TYPE_LABELS_BN } from "@/lib/services/stock";
 
 interface ProductDetailPageProps {
   params: Promise<{ id: string }>;
@@ -282,7 +272,7 @@ async function ProductDetailContent({ params }: ProductDetailPageProps) {
                         </TableCell>
                         <TableCell>
                           <Badge variant="outline">
-                            {MOVEMENT_TYPE_BN[m.type]}
+                            {MOVEMENT_TYPE_LABELS_BN[m.type]}
                           </Badge>
                         </TableCell>
                         <TableCell

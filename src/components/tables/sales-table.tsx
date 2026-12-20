@@ -295,18 +295,32 @@ export function SalesTable({
         header: "স্ট্যাটাস",
         cell: ({ row }) => {
           const s = row.original.status;
+          const rStatus = row.original.returnStatus;
           return (
-            <Badge
-              variant={
-                s === "POSTED"
-                  ? "secondary"
-                  : s === "CANCELLED"
-                    ? "destructive"
-                    : "outline"
-              }
-            >
-              {STATUS_LABELS_BN[s]}
-            </Badge>
+            <div className="flex flex-wrap items-center gap-1">
+              <Badge
+                variant={
+                  s === "POSTED"
+                    ? "secondary"
+                    : s === "CANCELLED"
+                      ? "destructive"
+                      : "outline"
+                }
+              >
+                {STATUS_LABELS_BN[s]}
+              </Badge>
+              {rStatus === "PARTIAL" && (
+                <Badge
+                  variant="outline"
+                  className="border-amber-500 text-amber-700 dark:text-amber-400"
+                >
+                  আংশিক ফেরত
+                </Badge>
+              )}
+              {rStatus === "FULL" && (
+                <Badge variant="destructive">সম্পূর্ণ ফেরত</Badge>
+              )}
+            </div>
           );
         },
       },
@@ -333,7 +347,7 @@ export function SalesTable({
               >
                 <Printer className="size-3.5" />
               </LinkButton>
-              {canManage && s.status === "POSTED" && (
+              {canManage && s.status === "POSTED" && s.returnStatus === "NONE" && (
                 <Button
                   type="button"
                   variant="outline"

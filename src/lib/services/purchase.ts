@@ -742,6 +742,7 @@ export async function cancelPurchase(
     const purchase = await tx.purchase.findUnique({
       where: { id },
       include: {
+        returns: { select: { id: true }, take: 1 },
         items: {
           include: {
             product: {
@@ -757,6 +758,11 @@ export async function cancelPurchase(
     }
     if (purchase.status !== "POSTED") {
       throw new Error("শুধুমাত্র পোস্টেড ক্রয় বাতিল করা যাবে");
+    }
+    if (purchase.returns && purchase.returns.length > 0) {
+      throw new Error(
+        "এই ক্রয়ের বিপরীতে ফেরত এন্ট্রি থাকায় এটি বাতিল করা যাবে না",
+      );
     }
 
     const runningByProduct = new Map<
@@ -1029,8 +1035,23 @@ export interface PurchaseDetailData {
   paid: string;
   due: string;
   status: DocStatus;
+  hasReturnableItems: boolean;
   note: string | null;
   createdByName: string;
+  returns: Array<{
+    id: string;
+    date: string;
+    total: string;
+    note: string | null;
+    createdByName: string;
+    items: Array<{
+      productName: string;
+      productNameBn: string | null;
+      unitNameBn: string;
+      qty: string;
+      amount: string;
+    }>;
+  }>;
   items: Array<{
     id: string;
     productId: string;
@@ -1070,13 +1091,41 @@ export async function getPurchaseDetail(
             },
           },
           unit: { select: { id: true, nameBn: true } },
+          returnItems: { select: { qty: true } },
         },
         orderBy: { createdAt: "asc" },
+      },
+      returns: {
+        include: {
+          createdBy: { select: { name: true } },
+          items: {
+            include: {
+              purchaseItem: {
+                include: {
+                  product: { select: { name: true, nameBn: true } },
+                  unit: { select: { nameBn: true } },
+                },
+              },
+            },
+            orderBy: { createdAt: "asc" },
+          },
+        },
+        orderBy: [{ date: "desc" }, { createdAt: "desc" }],
       },
     },
   });
 
   if (!p) return null;
+
+  const hasReturnableItems =
+    p.status === "POSTED" &&
+    p.items.some((item) => {
+      const returned = item.returnItems.reduce(
+        (acc, r) => add(acc, r.qty),
+        new Decimal(0),
+      );
+      return toDec(item.qty).gt(returned);
+    });
 
   return {
     id: p.id,
@@ -1097,8 +1146,23 @@ export async function getPurchaseDetail(
     paid: p.paid.toFixed(2),
     due: p.due.toFixed(2),
     status: p.status,
+    hasReturnableItems,
     note: p.note,
     createdByName: p.createdBy.name,
+    returns: p.returns.map((ret) => ({
+      id: ret.id,
+      date: ret.date.toISOString(),
+      total: ret.total.toFixed(2),
+      note: ret.note,
+      createdByName: ret.createdBy.name,
+      items: ret.items.map((ri) => ({
+        productName: ri.purchaseItem.product.name,
+        productNameBn: ri.purchaseItem.product.nameBn,
+        unitNameBn: ri.purchaseItem.unit.nameBn,
+        qty: toDec(ri.qty).toString(),
+        amount: ri.amount.toFixed(2),
+      })),
+    })),
     items: p.items.map((item) => ({
       id: item.id,
       productId: item.productId,

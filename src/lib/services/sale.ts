@@ -19,6 +19,10 @@ import {
 import { writeAuditLog } from "@/lib/services/audit";
 import { computeNewWeightedAvg } from "@/lib/services/purchase";
 import {
+  isSaleReturnAllowedForActor,
+  type SaleReturnSlipData,
+} from "@/lib/services/returns";
+import {
   formatStock,
   toBase,
   validateQty,
@@ -632,6 +636,7 @@ export async function cancelSale(
     const sale = await tx.sale.findUnique({
       where: { id },
       include: {
+        returns: { select: { id: true }, take: 1 },
         items: {
           include: {
             product: {
@@ -647,6 +652,11 @@ export async function cancelSale(
     }
     if (sale.status !== "POSTED") {
       throw new Error("শুধুমাত্র পোস্টেড বিক্রয় বাতিল করা যাবে");
+    }
+    if (sale.returns && sale.returns.length > 0) {
+      throw new Error(
+        "এই বিক্রয়ের বিপরীতে ফেরত এন্ট্রি থাকায় এটি বাতিল করা যাবে না",
+      );
     }
 
     const runningByProduct = new Map<
@@ -958,6 +968,8 @@ export async function getPosOptions(): Promise<{
   };
 }
 
+export type SaleReturnStatus = "NONE" | "PARTIAL" | "FULL";
+
 export interface SaleListItem {
   id: string;
   invoiceNo: string;
@@ -970,6 +982,7 @@ export interface SaleListItem {
   due: string;
   grossProfit: string | null;
   status: DocStatus;
+  returnStatus: SaleReturnStatus;
 }
 
 export interface ListSalesResult {
@@ -1043,6 +1056,12 @@ export async function listSales(
       include: {
         customer: { select: { name: true } },
         createdBy: { select: { name: true } },
+        items: { select: { qtyBase: true } },
+        returns: {
+          select: {
+            items: { select: { qtyBase: true } },
+          },
+        },
       },
       orderBy: [{ date: "desc" }, { createdAt: "desc" }],
       skip: (page - 1) * pageSize,
@@ -1051,19 +1070,39 @@ export async function listSales(
   ]);
 
   return {
-    items: rows.map((s) => ({
-      id: s.id,
-      invoiceNo: s.invoiceNo,
-      date: s.date.toISOString(),
-      customerId: s.customerId,
-      customerName: s.customer.name,
-      cashierName: s.createdBy.name,
-      total: s.total.toFixed(2),
-      paid: s.paid.toFixed(2),
-      due: s.due.toFixed(2),
-      grossProfit: isCashier ? null : s.grossProfit.toFixed(2),
-      status: s.status,
-    })),
+    items: rows.map((s) => {
+      const totalSoldBase = s.items.reduce(
+        (acc, it) => add(acc, it.qtyBase),
+        new Decimal(0),
+      );
+      const totalReturnedBase = s.returns.reduce(
+        (acc, ret) =>
+          ret.items.reduce((inner, ri) => add(inner, ri.qtyBase), acc),
+        new Decimal(0),
+      );
+      let returnStatus: SaleReturnStatus = "NONE";
+      if (totalReturnedBase.gt(0)) {
+        returnStatus =
+          totalSoldBase.gt(0) && totalReturnedBase.gte(totalSoldBase)
+            ? "FULL"
+            : "PARTIAL";
+      }
+
+      return {
+        id: s.id,
+        invoiceNo: s.invoiceNo,
+        date: s.date.toISOString(),
+        customerId: s.customerId,
+        customerName: s.customer.name,
+        cashierName: s.createdBy.name,
+        total: s.total.toFixed(2),
+        paid: s.paid.toFixed(2),
+        due: s.due.toFixed(2),
+        grossProfit: isCashier ? null : s.grossProfit.toFixed(2),
+        status: s.status,
+        returnStatus,
+      };
+    }),
     totalCount,
     page,
     pageSize,
@@ -1095,8 +1134,11 @@ export interface SaleDetailData {
   costTotal: string | null;
   grossProfit: string | null;
   status: DocStatus;
+  returnStatus: SaleReturnStatus;
+  canReturn: boolean;
   note: string | null;
   payments: Array<{ accountName: string; amount: string }>;
+  returns: SaleReturnSlipData[];
   items: Array<{
     id: string;
     productId: string;
@@ -1136,8 +1178,26 @@ export async function getSaleDetail(
             },
           },
           unit: { select: { nameBn: true } },
+          returnItems: { select: { qty: true, qtyBase: true } },
         },
         orderBy: { createdAt: "asc" },
+      },
+      returns: {
+        include: {
+          createdBy: { select: { name: true } },
+          items: {
+            include: {
+              saleItem: {
+                include: {
+                  product: { select: { name: true, nameBn: true } },
+                  unit: { select: { nameBn: true } },
+                },
+              },
+            },
+            orderBy: { createdAt: "asc" },
+          },
+        },
+        orderBy: [{ date: "desc" }, { createdAt: "desc" }],
       },
     },
   });
@@ -1149,14 +1209,87 @@ export async function getSaleDetail(
     return "FORBIDDEN";
   }
 
-  const paymentTxns = await db.transaction.findMany({
-    where: {
-      refType: "SALE",
-      refId: sale.id,
-      direction: "IN",
-    },
-    include: { account: { select: { name: true } } },
-    orderBy: { createdAt: "asc" },
+  const returnIds = sale.returns.map((r) => r.id);
+  const [paymentTxns, refundTxns] = await Promise.all([
+    db.transaction.findMany({
+      where: {
+        refType: "SALE",
+        refId: sale.id,
+        direction: "IN",
+      },
+      include: { account: { select: { name: true } } },
+      orderBy: { createdAt: "asc" },
+    }),
+    returnIds.length > 0
+      ? db.transaction.findMany({
+          where: {
+            refType: "SALE_RETURN",
+            refId: { in: returnIds },
+            direction: "OUT",
+          },
+          include: { account: { select: { name: true } } },
+        })
+      : [],
+  ]);
+
+  const refundAccountByReturnId = new Map(
+    refundTxns.map((t) => [t.refId ?? "", t.account.name]),
+  );
+
+  const totalSoldBase = sale.items.reduce(
+    (acc, it) => add(acc, it.qtyBase),
+    new Decimal(0),
+  );
+  const totalReturnedBase = sale.items.reduce(
+    (acc, it) =>
+      it.returnItems.reduce((inner, ri) => add(inner, ri.qtyBase), acc),
+    new Decimal(0),
+  );
+
+  let returnStatus: SaleReturnStatus = "NONE";
+  if (totalReturnedBase.gt(0)) {
+    returnStatus =
+      totalSoldBase.gt(0) && totalReturnedBase.gte(totalSoldBase)
+        ? "FULL"
+        : "PARTIAL";
+  }
+
+  const hasReturnableQty = sale.items.some((it) => {
+    const retQty = it.returnItems.reduce(
+      (acc, r) => add(acc, r.qty),
+      new Decimal(0),
+    );
+    return toDec(it.qty).gt(retQty);
+  });
+
+  const canReturn =
+    hasReturnableQty && isSaleReturnAllowedForActor(sale, actor).allowed;
+
+  const returnSlips: SaleReturnSlipData[] = sale.returns.map((ret) => {
+    const accName = refundAccountByReturnId.get(ret.id) ?? null;
+    const isCash = Boolean(accName) || Boolean(ret.note?.startsWith("নগদ ফেরত"));
+    return {
+      id: ret.id,
+      saleId: sale.id,
+      saleInvoiceNo: sale.invoiceNo,
+      date: ret.date.toISOString(),
+      customerName: sale.customer.name,
+      customerPhone: sale.customer.phone,
+      customerAddress: sale.customer.address,
+      refundMethod: isCash ? "CASH_REFUND" : "REDUCE_DUE",
+      accountName: accName,
+      total: ret.total.toFixed(2),
+      costTotal: ret.costTotal.toFixed(2),
+      note: ret.note,
+      createdByName: ret.createdBy.name,
+      items: ret.items.map((ri) => ({
+        productName: ri.saleItem.product.name,
+        productNameBn: ri.saleItem.product.nameBn,
+        unitNameBn: ri.saleItem.unit.nameBn,
+        qty: toDec(ri.qty).toString(),
+        amount: ri.amount.toFixed(2),
+      })),
+    };
   });
 
   return {
@@ -1177,11 +1310,14 @@ export async function getSaleDetail(
     costTotal: isCashier ? null : sale.costTotal.toFixed(2),
     grossProfit: isCashier ? null : sale.grossProfit.toFixed(2),
     status: sale.status,
+    returnStatus,
+    canReturn,
     note: sale.note,
     payments: paymentTxns.map((t) => ({
       accountName: t.account.name,
       amount: t.amount.toFixed(2),
     })),
+    returns: returnSlips,
     items: sale.items.map((item) => ({
       id: item.id,
       productId: item.productId,

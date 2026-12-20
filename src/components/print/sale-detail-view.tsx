@@ -3,10 +3,11 @@
 import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Ban, Loader2, Printer } from "lucide-react";
+import { ArrowLeft, Ban, Loader2, Printer, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { cancelSaleAction } from "@/actions/sale";
 import { SaleMemo, type MemoPrintMode } from "@/components/print/sale-memo";
+import { SaleReturnSlip } from "@/components/print/sale-return-slip";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -29,7 +30,8 @@ import { LinkButton } from "@/components/ui/link-button";
 import { Textarea } from "@/components/ui/textarea";
 import type { DocStatus } from "@/generated/prisma/client";
 import { formatDateBn } from "@/lib/dates";
-import { formatBDT, toDec } from "@/lib/money";
+import { formatBDT, toBanglaDigits, toDec } from "@/lib/money";
+import type { SaleReturnSlipData } from "@/lib/services/returns";
 import type { SaleDetailData } from "@/lib/services/sale";
 import type { ShopInfo } from "@/lib/services/setting";
 
@@ -56,6 +58,10 @@ export function SaleDetailView({
   const [printMode, setPrintMode] = useState<MemoPrintMode>(
     initialPrint ?? "a4",
   );
+  const [activeReturnPrint, setActiveReturnPrint] = useState<{
+    slip: SaleReturnSlipData;
+    mode: MemoPrintMode;
+  } | null>(null);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
   const [isPending, startTransition] = useTransition();
@@ -68,8 +74,27 @@ export function SaleDetailView({
     return () => window.clearTimeout(timer);
   }, [initialPrint]);
 
+  useEffect(() => {
+    const handleAfterPrint = () => {
+      setActiveReturnPrint(null);
+    };
+    window.addEventListener("afterprint", handleAfterPrint);
+    return () => window.removeEventListener("afterprint", handleAfterPrint);
+  }, []);
+
   const triggerPrint = (mode: MemoPrintMode) => {
+    setActiveReturnPrint(null);
     setPrintMode(mode);
+    window.setTimeout(() => {
+      window.print();
+    }, 80);
+  };
+
+  const triggerReturnSlipPrint = (
+    slip: SaleReturnSlipData,
+    mode: MemoPrintMode,
+  ) => {
+    setActiveReturnPrint({ slip, mode });
     window.setTimeout(() => {
       window.print();
     }, 80);
@@ -127,6 +152,17 @@ export function SaleDetailView({
               >
                 {STATUS_LABELS_BN[sale.status]}
               </Badge>
+              {sale.returnStatus === "PARTIAL" && (
+                <Badge
+                  variant="outline"
+                  className="border-amber-500 text-amber-700 dark:text-amber-400"
+                >
+                  আংশিক ফেরত
+                </Badge>
+              )}
+              {sale.returnStatus === "FULL" && (
+                <Badge variant="destructive">সম্পূর্ণ ফেরত</Badge>
+              )}
             </div>
             <p className="text-sm text-muted-foreground">
               {formatDateBn(sale.date, { withTime: true })} •{" "}
@@ -157,17 +193,25 @@ export function SaleDetailView({
             <Printer className="mr-1.5 size-4" />
             A4 প্রিন্ট
           </Button>
-          {canManage && sale.status === "POSTED" && (
-            <Button
-              type="button"
-              variant="destructive"
-              onClick={() => setCancelOpen(true)}
-              disabled={isPending}
-            >
-              <Ban className="mr-1.5 size-4" />
-              বাতিল করুন
-            </Button>
+          {sale.canReturn && (
+            <LinkButton variant="outline" href={`/sales/${sale.id}/return`}>
+              <RotateCcw className="mr-1.5 size-4" />
+              ফেরত নিন
+            </LinkButton>
           )}
+          {canManage &&
+            sale.status === "POSTED" &&
+            sale.returns.length === 0 && (
+              <Button
+                type="button"
+                variant="destructive"
+                onClick={() => setCancelOpen(true)}
+                disabled={isPending}
+              >
+                <Ban className="mr-1.5 size-4" />
+                বাতিল করুন
+              </Button>
+            )}
         </div>
       </div>
 
@@ -234,7 +278,91 @@ export function SaleDetailView({
       </div>
 
       {/* White Paper Print Preview & Printed Document */}
-      <SaleMemo sale={sale} shop={shop} mode={printMode} />
+      <div className={activeReturnPrint ? "print:hidden" : undefined}>
+        <SaleMemo sale={sale} shop={shop} mode={printMode} />
+      </div>
+
+      {/* Active Return Slip (only when printing a return slip) */}
+      {activeReturnPrint && (
+        <SaleReturnSlip
+          returnSlip={activeReturnPrint.slip}
+          shop={shop}
+          mode={activeReturnPrint.mode}
+          printOnly
+        />
+      )}
+
+      {/* Sale Returns History (screen only) */}
+      {sale.returns.length > 0 && (
+        <Card className="print:hidden">
+          <CardHeader>
+            <CardTitle className="text-base">বিক্রয় ফেরত তালিকা</CardTitle>
+            <CardDescription>
+              এই বিক্রয়ের বিপরীতে মোট {toBanglaDigits(String(sale.returns.length))} টি
+              ফেরত এন্ট্রি রয়েছে
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {sale.returns.map((ret) => (
+              <div
+                key={ret.id}
+                className="rounded-lg border p-3 sm:p-4 space-y-2"
+              >
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <p className="text-sm font-semibold">
+                      {formatDateBn(ret.date, { withTime: true })} • মোট ফেরত:{" "}
+                      <span className="font-mono text-destructive">
+                        {formatBDT(ret.total)}
+                      </span>
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      গ্রহণকারী: {ret.createdByName}
+                      {ret.note ? ` • ${ret.note}` : ""}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => triggerReturnSlipPrint(ret, "thermal")}
+                    >
+                      <Printer className="mr-1 size-3.5" />
+                      স্লিপ (৮০মিমি)
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => triggerReturnSlipPrint(ret, "a4")}
+                    >
+                      <Printer className="mr-1 size-3.5" />
+                      A4 স্লিপ
+                    </Button>
+                  </div>
+                </div>
+                <div className="divide-y rounded-md border bg-muted/20 text-xs sm:text-sm">
+                  {ret.items.map((ri, idx) => (
+                    <div
+                      key={idx}
+                      className="flex items-center justify-between gap-2 px-3 py-1.5"
+                    >
+                      <span>{ri.productNameBn || ri.productName}</span>
+                      <span className="font-mono text-muted-foreground">
+                        {toBanglaDigits(ri.qty)} {ri.unitNameBn} —{" "}
+                        <strong className="text-foreground">
+                          {formatBDT(ri.amount)}
+                        </strong>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
 
       {/* Cancel Dialog */}
       <Dialog open={cancelOpen} onOpenChange={setCancelOpen}>

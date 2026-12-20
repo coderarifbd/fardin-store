@@ -433,6 +433,7 @@ model StockMovement {
   type         MovementType
   qtyBase      Decimal      @db.Decimal(14, 3)
   costPerBase  Decimal      @db.Decimal(14, 2)
+  lossValue    Decimal?     @db.Decimal(14, 2)
   balanceAfter Decimal      @db.Decimal(14, 3)
   refType      String?
   refId        String?
