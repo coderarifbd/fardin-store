@@ -230,6 +230,7 @@ model Supplier {
   address        String?
   openingBalance Decimal  @default(0) @db.Decimal(14, 2)
   balance        Decimal  @default(0) @db.Decimal(14, 2)
+  isActive       Boolean  @default(true)
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
@@ -246,6 +247,7 @@ model Customer {
   openingBalance Decimal  @default(0) @db.Decimal(14, 2)
   balance        Decimal  @default(0) @db.Decimal(14, 2)
   isWalkIn       Boolean  @default(false)
+  isActive       Boolean  @default(true)
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 

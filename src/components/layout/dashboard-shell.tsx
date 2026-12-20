@@ -129,7 +129,7 @@ export function DashboardShell({
       {/* Desktop Sidebar */}
       <aside
         className={cn(
-          "hidden shrink-0 flex-col border-r bg-background transition-all duration-200 md:flex",
+          "hidden shrink-0 flex-col border-r bg-background transition-all duration-200 md:flex print:hidden",
           collapsed ? "w-16" : "w-64",
         )}
       >
@@ -169,7 +169,7 @@ export function DashboardShell({
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Top Bar */}
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b bg-background/95 px-3 backdrop-blur md:px-5">
+        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b bg-background/95 px-3 backdrop-blur md:px-5 print:hidden">
           <div className="flex min-w-0 items-center gap-2">
             {/* Mobile menu button */}
             <Button
@@ -236,7 +236,7 @@ export function DashboardShell({
         </header>
 
         {/* Mobile date strip */}
-        <div className="flex items-center gap-1.5 border-b bg-background px-4 py-1.5 text-xs text-muted-foreground lg:hidden">
+        <div className="flex items-center gap-1.5 border-b bg-background px-4 py-1.5 text-xs text-muted-foreground lg:hidden print:hidden">
           <CalendarDays className="size-3.5" />
           <span>{currentDateBn}</span>
         </div>

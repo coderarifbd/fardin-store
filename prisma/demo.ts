@@ -244,7 +244,88 @@ async function main() {
       console.log("Skipped existing demo product: P-0003");
     }
 
-    console.log("Demo products script completed.");
+    // 4. Demo Suppliers (2, idempotent)
+    const demoSuppliers = [
+      {
+        name: "মেসার্স আল-মদিনা ইলেকট্রিক",
+        phone: "01711223344",
+        address: "নবাবপুর রোড, ঢাকা",
+        openingBalance: "0.00",
+      },
+      {
+        name: "রহমান ক্যাবলস ডিস্ট্রিবিউটর",
+        phone: "01811223355",
+        address: "কাপ্তান বাজার, ঢাকা",
+        openingBalance: "15000.00",
+      },
+    ];
+
+    for (const s of demoSuppliers) {
+      const existing = await prisma.supplier.findFirst({
+        where: { phone: s.phone },
+      });
+      if (!existing) {
+        await prisma.supplier.create({
+          data: {
+            name: s.name,
+            phone: s.phone,
+            address: s.address,
+            openingBalance: s.openingBalance,
+            balance: s.openingBalance,
+            isActive: true,
+          },
+        });
+        console.log(`Created demo supplier: ${s.name}`);
+      } else {
+        console.log(`Skipped existing demo supplier: ${s.name}`);
+      }
+    }
+
+    // 5. Demo Customers (3, one with opening due ৳500, idempotent)
+    const demoCustomers = [
+      {
+        name: "করিম ইলেকট্রিশিয়ান",
+        phone: "01712345678",
+        address: "মিরপুর-১০, ঢাকা",
+        openingBalance: "500.00",
+      },
+      {
+        name: "জামাল হার্ডওয়্যার",
+        phone: "01812345679",
+        address: "উত্তরা সেক্টর-৭, ঢাকা",
+        openingBalance: "0.00",
+      },
+      {
+        name: "সোহেল ট্রেডার্স",
+        phone: "01912345680",
+        address: "মোহাম্মদপুর, ঢাকা",
+        openingBalance: "0.00",
+      },
+    ];
+
+    for (const c of demoCustomers) {
+      const existing = await prisma.customer.findUnique({
+        where: { phone: c.phone },
+      });
+      if (!existing) {
+        await prisma.customer.create({
+          data: {
+            name: c.name,
+            phone: c.phone,
+            address: c.address,
+            openingBalance: c.openingBalance,
+            balance: c.openingBalance,
+            isWalkIn: false,
+            isActive: true,
+          },
+        });
+        console.log(`Created demo customer: ${c.name}`);
+      } else {
+        console.log(`Skipped existing demo customer: ${c.name}`);
+      }
+    }
+
+    console.log("Demo script completed.");
   } finally {
     await prisma.$disconnect();
   }

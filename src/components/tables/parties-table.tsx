@@ -1,0 +1,462 @@
+"use client";
+
+import { useMemo, useState, useTransition } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  tableFeatures,
+  useTable,
+  type ColumnDef,
+} from "@tanstack/react-table";
+import { Eye, Loader2, Pencil, Plus, Power, Search } from "lucide-react";
+import { toast } from "sonner";
+import {
+  toggleCustomerActiveAction,
+  toggleSupplierActiveAction,
+} from "@/actions/party";
+import { PartyFormDialog } from "@/components/forms/party-form-dialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableFooter,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { formatBDT, toBanglaDigits, toDec } from "@/lib/money";
+import type { PartyListItem } from "@/lib/services/party";
+
+const features = tableFeatures({});
+
+const STATUS_LABELS: Record<"all" | "active" | "inactive", string> = {
+  all: "সব স্ট্যাটাস",
+  active: "সক্রিয়",
+  inactive: "নিষ্ক্রিয়",
+};
+
+interface PartiesTableProps {
+  partyType: "SUPPLIER" | "CUSTOMER";
+  items: PartyListItem[];
+  total: number;
+  page: number;
+  totalPages: number;
+  totalBalance: string;
+  canAdd: boolean;
+  canEdit: boolean;
+  canSetOpeningBalance: boolean;
+  initialFilters: {
+    search: string;
+    dueOnly: boolean;
+    status: "all" | "active" | "inactive";
+  };
+}
+
+export function PartiesTable({
+  partyType,
+  items,
+  total,
+  page,
+  totalPages,
+  totalBalance,
+  canAdd,
+  canEdit,
+  canSetOpeningBalance,
+  initialFilters,
+}: PartiesTableProps) {
+  const router = useRouter();
+  const isSupplier = partyType === "SUPPLIER";
+  const basePath = isSupplier ? "/suppliers" : "/customers";
+  const title = isSupplier ? "সাপ্লায়ার" : "কাস্টমার";
+  const subtitle = isSupplier
+    ? "সাপ্লায়ার তালিকা ও প্রদেয় হিসাব (Suppliers)"
+    : "কাস্টমার তালিকা ও প্রাপ্য হিসাব (Customers)";
+  const totalLabel = isSupplier
+    ? "মোট প্রদেয় (সাপ্লায়ার বাকি)"
+    : "মোট প্রাপ্য (কাস্টমার বাকি)";
+
+  const [searchInput, setSearchInput] = useState(initialFilters.search);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [editing, setEditing] = useState<PartyListItem | null>(null);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [, startToggle] = useTransition();
+
+  const buildUrl = (
+    overrides: Partial<{
+      search: string;
+      dueOnly: boolean;
+      status: "all" | "active" | "inactive";
+      page: number;
+    }>,
+  ) => {
+    const next = {
+      search: overrides.search ?? initialFilters.search,
+      dueOnly: overrides.dueOnly ?? initialFilters.dueOnly,
+      status: overrides.status ?? initialFilters.status,
+      page: overrides.page ?? 1,
+    };
+
+    const qs = new URLSearchParams();
+    if (next.search.trim()) qs.set("q", next.search.trim());
+    if (next.dueOnly) qs.set("due", "1");
+    if (next.status !== "all") qs.set("status", next.status);
+    if (next.page > 1) qs.set("page", String(next.page));
+
+    const query = qs.toString();
+    return query ? `${basePath}?${query}` : basePath;
+  };
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    router.push(buildUrl({ search: searchInput, page: 1 }));
+  };
+
+  const handleToggleActive = (party: PartyListItem) => {
+    const nextActive = !party.isActive;
+    if (!nextActive && !toDec(party.balance).isZero()) {
+      toast.error(
+        `বাকি/ব্যালেন্স শূন্য না হলে ${title} নিষ্ক্রিয় করা যাবে না`,
+      );
+      return;
+    }
+
+    setTogglingId(party.id);
+    startToggle(async () => {
+      const result = isSupplier
+        ? await toggleSupplierActiveAction(party.id, nextActive)
+        : await toggleCustomerActiveAction(party.id, nextActive);
+      setTogglingId(null);
+      if (result.error) {
+        toast.error(result.error);
+        return;
+      }
+      toast.success(
+        nextActive
+          ? `${title} সক্রিয় করা হয়েছে`
+          : `${title} নিষ্ক্রিয় করা হয়েছে`,
+      );
+      router.refresh();
+    });
+  };
+
+  const columns = useMemo<ColumnDef<typeof features, PartyListItem>[]>(
+    () => [
+      {
+        id: "name",
+        header: "নাম",
+        cell: ({ row }) => (
+          <Link
+            href={`${basePath}/${row.original.id}`}
+            className="font-medium hover:underline"
+          >
+            {row.original.name}
+          </Link>
+        ),
+      },
+      {
+        id: "phone",
+        header: "ফোন নম্বর",
+        cell: ({ row }) => (
+          <span className="font-mono text-xs sm:text-sm">
+            {row.original.phone ?? "—"}
+          </span>
+        ),
+      },
+      {
+        id: "address",
+        header: "ঠিকানা",
+        cell: ({ row }) => (
+          <span className="text-sm text-muted-foreground">
+            {row.original.address ?? "—"}
+          </span>
+        ),
+      },
+      {
+        id: "balance",
+        header: () => <span className="block text-right">বর্তমান বাকি</span>,
+        cell: ({ row }) => {
+          const bal = toDec(row.original.balance);
+          const hasDue = bal.gt(0);
+          return (
+            <span
+              className={
+                hasDue
+                  ? "block text-right font-semibold text-destructive"
+                  : "block text-right font-medium"
+              }
+            >
+              {formatBDT(bal)}
+            </span>
+          );
+        },
+      },
+      {
+        id: "status",
+        header: "স্ট্যাটাস",
+        cell: ({ row }) => (
+          <Badge variant={row.original.isActive ? "secondary" : "outline"}>
+            {row.original.isActive ? "সক্রিয়" : "নিষ্ক্রিয়"}
+          </Badge>
+        ),
+      },
+      {
+        id: "actions",
+        header: () => <span className="block text-right">অ্যাকশন</span>,
+        cell: ({ row }) => {
+          const p = row.original;
+          return (
+            <div className="flex justify-end gap-1">
+              <Button
+                variant="outline"
+                size="sm"
+                render={<Link href={`${basePath}/${p.id}`} />}
+                title="লেজার ও বিস্তারিত দেখুন"
+              >
+                <Eye className="size-3.5" />
+                <span className="hidden lg:inline">লেজার</span>
+              </Button>
+              {canEdit && (
+                <>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setEditing(p);
+                      setDialogOpen(true);
+                    }}
+                    title="সম্পাদনা করুন"
+                  >
+                    <Pencil className="size-3.5" />
+                    <span className="hidden lg:inline">এডিট</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={togglingId === p.id}
+                    onClick={() => handleToggleActive(p)}
+                    title={p.isActive ? "নিষ্ক্রিয় করুন" : "সক্রিয় করুন"}
+                  >
+                    {togglingId === p.id ? (
+                      <Loader2 className="size-3.5 animate-spin" />
+                    ) : (
+                      <Power
+                        className={
+                          p.isActive
+                            ? "size-3.5 text-destructive"
+                            : "size-3.5 text-emerald-600"
+                        }
+                      />
+                    )}
+                  </Button>
+                </>
+              )}
+            </div>
+          );
+        },
+      },
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [basePath, canEdit, togglingId],
+  );
+
+  const table = useTable({
+    features,
+    data: items,
+    columns,
+  });
+
+  const totalBalDec = toDec(totalBalance);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
+          <p className="text-sm text-muted-foreground">{subtitle}</p>
+        </div>
+
+        {canAdd && (
+          <Button
+            onClick={() => {
+              setEditing(null);
+              setDialogOpen(true);
+            }}
+            className="w-full sm:w-auto"
+          >
+            <Plus className="mr-1.5 size-4" />
+            নতুন {title}
+          </Button>
+        )}
+      </div>
+
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base font-semibold">
+            {title} তালিকা ({toBanglaDigits(String(total))})
+          </CardTitle>
+
+          <div className="mt-3 flex flex-col gap-2">
+            <form onSubmit={handleSearchSubmit} className="flex gap-2">
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
+                  placeholder="নাম বা ফোন নম্বর দিয়ে খুঁজুন..."
+                  className="pl-8"
+                />
+              </div>
+              <Button type="submit" variant="secondary">
+                খুঁজুন
+              </Button>
+            </form>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant={initialFilters.dueOnly ? "destructive" : "outline"}
+                size="sm"
+                onClick={() =>
+                  router.push(
+                    buildUrl({ dueOnly: !initialFilters.dueOnly, page: 1 }),
+                  )
+                }
+              >
+                শুধু বাকি আছে
+              </Button>
+
+              <Select
+                value={initialFilters.status}
+                onValueChange={(val) => {
+                  if (val) {
+                    router.push(
+                      buildUrl({
+                        status: val as "all" | "active" | "inactive",
+                        page: 1,
+                      }),
+                    );
+                  }
+                }}
+              >
+                <SelectTrigger className="w-36">
+                  <span>{STATUS_LABELS[initialFilters.status]}</span>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">সব স্ট্যাটাস</SelectItem>
+                  <SelectItem value="active">সক্রিয়</SelectItem>
+                  <SelectItem value="inactive">নিষ্ক্রিয়</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+        </CardHeader>
+
+        <CardContent>
+          {items.length === 0 ? (
+            <div className="flex flex-col items-center justify-center rounded-lg border border-dashed py-12 text-center">
+              <p className="text-sm font-medium">কোনো {title} পাওয়া যায়নি</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                ফিল্টার পরিবর্তন করুন অথবা নতুন {title} যোগ করুন।
+              </p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  {table.getHeaderGroups().map((hg) => (
+                    <TableRow key={hg.id}>
+                      {hg.headers.map((header) => (
+                        <TableHead key={header.id}>
+                          {header.isPlaceholder ? null : (
+                            <table.FlexRender header={header} />
+                          )}
+                        </TableHead>
+                      ))}
+                    </TableRow>
+                  ))}
+                </TableHeader>
+                <TableBody>
+                  {table.getRowModel().rows.map((row) => (
+                    <TableRow key={row.id}>
+                      {row.getAllCells().map((cell) => (
+                        <TableCell key={cell.id}>
+                          <table.FlexRender cell={cell} />
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                  ))}
+                </TableBody>
+                <TableFooter>
+                  <TableRow>
+                    <TableCell colSpan={3} className="font-semibold">
+                      {totalLabel}
+                    </TableCell>
+                    <TableCell
+                      className={
+                        totalBalDec.gt(0)
+                          ? "text-right font-bold text-destructive"
+                          : "text-right font-bold"
+                      }
+                    >
+                      {formatBDT(totalBalDec)}
+                    </TableCell>
+                    <TableCell colSpan={2} />
+                  </TableRow>
+                </TableFooter>
+              </Table>
+            </div>
+          )}
+
+          {totalPages > 1 && (
+            <div className="mt-4 flex items-center justify-between text-xs text-muted-foreground">
+              <span>
+                পৃষ্ঠা {toBanglaDigits(String(page))} /{" "}
+                {toBanglaDigits(String(totalPages))}
+              </span>
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={page <= 1}
+                  onClick={() => router.push(buildUrl({ page: page - 1 }))}
+                >
+                  আগের পৃষ্ঠা
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={page >= totalPages}
+                  onClick={() => router.push(buildUrl({ page: page + 1 }))}
+                >
+                  পরের পৃষ্ঠা
+                </Button>
+              </div>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <PartyFormDialog
+        partyType={partyType}
+        open={dialogOpen}
+        onOpenChange={setDialogOpen}
+        party={editing}
+        canSetOpeningBalance={canSetOpeningBalance}
+      />
+    </div>
+  );
+}
