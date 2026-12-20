@@ -145,12 +145,19 @@ export function PurchasesTable({
         header: "ইনভয়েস নং",
         cell: ({ row }) => (
           <div>
-            <Link
-              href={`/purchases/${row.original.id}`}
-              className="tabular-nums text-xs font-medium hover:underline sm:text-sm"
-            >
-              {row.original.invoiceNo}
-            </Link>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Link
+                href={`/purchases/${row.original.id}`}
+                className="tabular-nums text-xs font-medium hover:underline sm:text-sm"
+              >
+                {row.original.invoiceNo}
+              </Link>
+              {row.original.isRevised && (
+                <Badge variant="outline" className="h-4 px-1 text-[10px]">
+                  সংশোধিত
+                </Badge>
+              )}
+            </div>
             {row.original.supplierMemoNo && (
               <div className="text-xs text-muted-foreground">
                 মেমো: {row.original.supplierMemoNo}
@@ -241,12 +248,17 @@ export function PurchasesTable({
               <Eye className="size-3.5" />
               <span className="hidden lg:inline">দেখুন</span>
             </LinkButton>
-            {row.original.status === "DRAFT" && (
+            {(row.original.status === "DRAFT" ||
+              row.original.canEditPosted) && (
               <LinkButton
                 variant="outline"
                 size="sm"
                 href={`/purchases/${row.original.id}/edit`}
-                title="খসড়া সম্পাদনা"
+                title={
+                  row.original.status === "DRAFT"
+                    ? "খসড়া সম্পাদনা"
+                    : "ক্রয় এডিট"
+                }
               >
                 <Pencil className="size-3.5" />
               </LinkButton>

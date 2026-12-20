@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Decimal from "decimal.js";
 import {
@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   Check,
   ChevronsUpDown,
+  Info,
   Loader2,
   Search,
   Trash2,
@@ -15,11 +16,13 @@ import {
 import { toast } from "sonner";
 import {
   createPurchaseAction,
+  editPostedPurchaseAction,
   updateDraftPurchaseAction,
 } from "@/actions/purchase";
 import { QuickSupplier } from "@/components/forms/quick-supplier";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { HighlightedText } from "@/components/ui/highlighted-text";
 import { LinkButton } from "@/components/ui/link-button";
 import {
   Card,
@@ -59,6 +62,7 @@ import {
   toDec,
 } from "@/lib/money";
 import { syncPaidOnTotalChange } from "@/lib/paid-sync";
+import { rankProductMatches } from "@/lib/search-utils";
 import type {
   PurchaseDetailData,
   PurchaseFormAccountOption,
@@ -76,7 +80,7 @@ interface LineRow {
 }
 
 interface PurchaseFormProps {
-  mode: "create" | "edit";
+  mode: "create" | "edit" | "edit-posted";
   todayYmd: string;
   draft?: PurchaseDetailData;
   initialSuppliers: PurchaseFormSupplierOption[];
@@ -103,10 +107,12 @@ export function PurchaseForm({
   products,
 }: PurchaseFormProps) {
   const router = useRouter();
+  const isPostedEdit = mode === "edit-posted";
   const [isPending, startTransition] = useTransition();
   const [submittingStatus, setSubmittingStatus] = useState<
     "DRAFT" | "POSTED" | null
   >(null);
+  const [editReason, setEditReason] = useState("");
 
   const [suppliers, setSuppliers] =
     useState<PurchaseFormSupplierOption[]>(initialSuppliers);
@@ -124,13 +130,19 @@ export function PurchaseForm({
   const [transportCost, setTransportCost] = useState(
     draft && !toDec(draft.transportCost).isZero() ? draft.transportCost : "",
   );
-  // If editing a draft with an intentional partial payment (due > 0), start with manual mode
+  const allocatedLaterDec = useMemo(
+    () => (isPostedEdit && draft ? round2(draft.allocatedLater) : new Decimal(0)),
+    [isPostedEdit, draft],
+  );
+  // If editing a draft with an intentional partial payment (due > 0) or editing a posted purchase, start with manual mode
   const [paidEdited, setPaidEdited] = useState<boolean>(() =>
-    Boolean(draft && toDec(draft.due).gt(0)),
+    Boolean(draft && (isPostedEdit || toDec(draft.due).gt(0))),
   );
-  const [manualPaid, setManualPaid] = useState<string>(() =>
-    draft && toDec(draft.due).gt(0) ? draft.paid : "",
-  );
+  const [manualPaid, setManualPaid] = useState<string>(() => {
+    if (!draft) return "";
+    if (isPostedEdit) return toDec(draft.initialPaid).gt(0) ? draft.initialPaid : "";
+    return toDec(draft.due).gt(0) ? draft.paid : "";
+  });
   const [cappedNote, setCappedNote] = useState<string | null>(null);
   const [accountId, setAccountId] = useState(
     draft?.accountId ??
@@ -151,16 +163,72 @@ export function PurchaseForm({
     }));
   });
 
-  // Keyboard-friendly product search
+  // Keyboard-friendly smart product search (250ms debounce, max 20)
   const [productQuery, setProductQuery] = useState("");
+  const [remoteSearchState, setRemoteSearchState] = useState<{
+    query: string;
+    results: PurchaseFormProductOption[];
+  } | null>(null);
+  const [extraProducts, setExtraProducts] = useState<
+    Record<string, PurchaseFormProductOption>
+  >({});
   const [productListOpen, setProductListOpen] = useState(false);
   const [highlightedIdx, setHighlightedIdx] = useState(0);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  const productsById = useMemo(
-    () => new Map(products.map((p) => [p.id, p])),
-    [products],
+  const productsById = useMemo(() => {
+    const map = new Map<string, PurchaseFormProductOption>();
+    for (const p of Object.values(extraProducts)) {
+      map.set(p.id, p);
+    }
+    for (const p of products) {
+      map.set(p.id, p);
+    }
+    return map;
+  }, [extraProducts, products]);
+
+  const mergeFetchedProducts = useCallback(
+    (fetched: PurchaseFormProductOption[]) => {
+      if (fetched.length === 0) return;
+      setExtraProducts((prev) => {
+        const next = { ...prev };
+        for (const p of fetched) {
+          next[p.id] = p;
+        }
+        return next;
+      });
+    },
+    [],
   );
+
+  useEffect(() => {
+    const q = productQuery.trim();
+    if (!q) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `/api/products/search?mode=purchase&q=${encodeURIComponent(q)}`,
+          { signal: controller.signal },
+        );
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          products?: PurchaseFormProductOption[];
+        };
+        const found = data.products ?? [];
+        mergeFetchedProducts(found);
+        setRemoteSearchState({ query: q, results: found });
+      } catch (err) {
+        if ((err as { name?: string })?.name !== "AbortError") {
+          setRemoteSearchState(null);
+        }
+      }
+    }, 250);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [productQuery, mergeFetchedProducts]);
 
   const filteredSuppliers = useMemo(() => {
     const q = supplierQuery.trim().toLowerCase();
@@ -172,19 +240,23 @@ export function PurchaseForm({
     );
   }, [suppliers, supplierQuery]);
 
+  const trimmedProductQuery = productQuery.trim();
+  const localFilteredProducts = useMemo(() => {
+    if (!trimmedProductQuery) return products.slice(0, 20);
+    return rankProductMatches(
+      Array.from(productsById.values()),
+      trimmedProductQuery,
+      20,
+    );
+  }, [products, productsById, trimmedProductQuery]);
+
   const filteredProducts = useMemo(() => {
-    const q = productQuery.trim().toLowerCase();
-    if (!q) return products.slice(0, 12);
-    return products
-      .filter(
-        (p) =>
-          p.name.toLowerCase().includes(q) ||
-          (p.nameBn?.toLowerCase().includes(q) ?? false) ||
-          p.sku.toLowerCase().includes(q) ||
-          (p.barcode?.toLowerCase().includes(q) ?? false),
-      )
-      .slice(0, 12);
-  }, [products, productQuery]);
+    if (!trimmedProductQuery) return localFilteredProducts;
+    if (remoteSearchState?.query === trimmedProductQuery) {
+      return remoteSearchState.results;
+    }
+    return localFilteredProducts;
+  }, [trimmedProductQuery, remoteSearchState, localFilteredProducts]);
 
   const addProductLine = (product: PurchaseFormProductOption) => {
     const defaultUnit =
@@ -230,7 +302,7 @@ export function PurchaseForm({
     searchInputRef.current?.focus();
   };
 
-  const handleProductSearchKeyDown = (
+  const handleProductSearchKeyDown = async (
     e: React.KeyboardEvent<HTMLInputElement>,
   ) => {
     if (e.key === "ArrowDown") {
@@ -249,22 +321,43 @@ export function PurchaseForm({
       );
     } else if (e.key === "Enter") {
       e.preventDefault();
-      const q = productQuery.trim().toLowerCase();
+      const rawQ = productQuery.trim();
+      const q = rawQ.toLowerCase();
+      if (!q) return;
       // Exact barcode/SKU match first
-      const exact = products.find(
-        (p) =>
+      for (const p of productsById.values()) {
+        if (
           p.sku.toLowerCase() === q ||
-          (p.barcode && p.barcode.toLowerCase() === q),
-      );
-      if (exact) {
-        addProductLine(exact);
-        return;
+          (p.barcode && p.barcode.toLowerCase() === q)
+        ) {
+          addProductLine(p);
+          return;
+        }
       }
       const target = filteredProducts[highlightedIdx] ?? filteredProducts[0];
       if (target) {
         addProductLine(target);
+        return;
+      }
+      // Immediate server lookup if user hit Enter before debounce fired
+      try {
+        const res = await fetch(
+          `/api/products/search?mode=purchase&q=${encodeURIComponent(rawQ)}`,
+        );
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          products?: PurchaseFormProductOption[];
+        };
+        const found = data.products ?? [];
+        mergeFetchedProducts(found);
+        if (found[0]) {
+          addProductLine(found[0]);
+        }
+      } catch {
+        // Ignore network errors
       }
     } else if (e.key === "Escape") {
+      e.preventDefault();
       setProductListOpen(false);
     }
   };
@@ -360,14 +453,19 @@ export function PurchaseForm({
     }
   }
 
-  // When not manually edited, paid always stays in sync with grand total
+  // When not manually edited, paid always stays in sync with remaining bill (total - allocatedLater)
+  const payableAtPurchaseDec = Decimal.max(
+    0,
+    round2(sub(totalDec, allocatedLaterDec)),
+  );
   const paid = paidEdited
     ? manualPaid
-    : totalDec.gt(0)
-      ? totalStr
+    : payableAtPurchaseDec.gt(0)
+      ? payableAtPurchaseDec.toFixed(2)
       : "";
   const paidDec = round2(safeDec(paid));
-  const dueDec = Decimal.max(0, round2(sub(totalDec, paidDec)));
+  const totalPaidWithAllocDec = round2(add(paidDec, allocatedLaterDec));
+  const dueDec = Decimal.max(0, round2(sub(totalDec, totalPaidWithAllocDec)));
 
   const handlePaidChange = (value: string) => {
     setPaidEdited(true);
@@ -413,11 +511,17 @@ export function PurchaseForm({
     if (discountDec.gt(subtotalDec)) {
       return "ছাড় সাবটোটালের চেয়ে বেশি হতে পারবে না";
     }
-    if (paidDec.gt(totalDec)) {
+    if (isPostedEdit && allocatedLaterDec.gt(0) && totalDec.lt(allocatedLaterDec)) {
+      return `এই ক্রয়ে ইতিমধ্যে ${formatBDT(allocatedLaterDec)} পরিশোধ হয়েছে; নতুন বিল তার চেয়ে কম হতে পারবে না`;
+    }
+    if (totalPaidWithAllocDec.gt(totalDec)) {
       return "পরিশোধের পরিমাণ মোট মূল্যের চেয়ে বেশি হতে পারবে না";
     }
     if (paidDec.gt(0) && !accountId && targetStatus === "POSTED") {
       return "পেমেন্টের জন্য একটি অ্যাকাউন্ট নির্বাচন করুন";
+    }
+    if (isPostedEdit && editReason.trim().length < 2) {
+      return "সংশোধনের কারণ লিখুন";
     }
     return null;
   };
@@ -431,28 +535,61 @@ export function PurchaseForm({
 
     setSubmittingStatus(targetStatus);
     startTransition(async () => {
-      const payload = {
-        supplierId,
-        date,
-        supplierMemoNo,
-        items: lines.map((l) => ({
-          productId: l.productId,
-          unitId: l.unitId,
-          qty: l.qty.trim(),
-          unitPrice: l.unitPrice.trim(),
-        })),
-        discount: discount.trim() || "0",
-        transportCost: transportCost.trim() || "0",
-        paid: paid.trim() || "0",
-        accountId: paidDec.gt(0) ? accountId : "",
-        note,
-        status: targetStatus,
-      };
-
       const result =
-        mode === "edit" && draft
-          ? await updateDraftPurchaseAction(draft.id, payload)
-          : await createPurchaseAction(payload);
+        isPostedEdit && draft
+          ? await editPostedPurchaseAction({
+              id: draft.id,
+              supplierId,
+              date,
+              supplierMemoNo,
+              items: lines.map((l) => ({
+                productId: l.productId,
+                unitId: l.unitId,
+                qty: l.qty.trim(),
+                unitPrice: l.unitPrice.trim(),
+              })),
+              discount: discount.trim() || "0",
+              transportCost: transportCost.trim() || "0",
+              paid: paid.trim() || "0",
+              accountId: paidDec.gt(0) ? accountId : "",
+              note,
+              reason: editReason.trim(),
+            })
+          : mode === "edit" && draft
+            ? await updateDraftPurchaseAction(draft.id, {
+                supplierId,
+                date,
+                supplierMemoNo,
+                items: lines.map((l) => ({
+                  productId: l.productId,
+                  unitId: l.unitId,
+                  qty: l.qty.trim(),
+                  unitPrice: l.unitPrice.trim(),
+                })),
+                discount: discount.trim() || "0",
+                transportCost: transportCost.trim() || "0",
+                paid: paid.trim() || "0",
+                accountId: paidDec.gt(0) ? accountId : "",
+                note,
+                status: targetStatus,
+              })
+            : await createPurchaseAction({
+                supplierId,
+                date,
+                supplierMemoNo,
+                items: lines.map((l) => ({
+                  productId: l.productId,
+                  unitId: l.unitId,
+                  qty: l.qty.trim(),
+                  unitPrice: l.unitPrice.trim(),
+                })),
+                discount: discount.trim() || "0",
+                transportCost: transportCost.trim() || "0",
+                paid: paid.trim() || "0",
+                accountId: paidDec.gt(0) ? accountId : "",
+                note,
+                status: targetStatus,
+              });
 
       setSubmittingStatus(null);
 
@@ -462,9 +599,11 @@ export function PurchaseForm({
       }
 
       toast.success(
-        targetStatus === "POSTED"
-          ? `ক্রয় ${result.invoiceNo ?? ""} সফলভাবে পোস্ট হয়েছে`
-          : `খসড়া ${result.invoiceNo ?? ""} সংরক্ষণ করা হয়েছে`,
+        isPostedEdit
+          ? `ক্রয় ${result.invoiceNo ?? ""} সংশোধন করা হয়েছে`
+          : targetStatus === "POSTED"
+            ? `ক্রয় ${result.invoiceNo ?? ""} সফলভাবে পোস্ট হয়েছে`
+            : `খসড়া ${result.invoiceNo ?? ""} সংরক্ষণ করা হয়েছে`,
       );
       router.push(result.id ? `/purchases/${result.id}` : "/purchases");
       router.refresh();
@@ -479,7 +618,7 @@ export function PurchaseForm({
           <LinkButton
             variant="ghost"
             size="icon"
-            href={mode === "edit" && draft ? `/purchases/${draft.id}` : "/purchases"}
+            href={draft ? `/purchases/${draft.id}` : "/purchases"}
             aria-label="ফিরে যান"
           >
             <ArrowLeft className="size-4" />
@@ -487,18 +626,47 @@ export function PurchaseForm({
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-2xl font-bold tracking-tight">
-                {mode === "edit" ? "খসড়া ক্রয় সম্পাদনা" : "নতুন ক্রয়"}
+                {isPostedEdit
+                  ? "পোস্টেড ক্রয় সংশোধন"
+                  : mode === "edit"
+                    ? "খসড়া ক্রয় সম্পাদনা"
+                    : "নতুন ক্রয়"}
               </h1>
               <Badge variant="outline" className="tabular-nums text-xs">
                 {draft ? draft.invoiceNo : "অটো: PUR-YYYYMM-XXXX"}
               </Badge>
             </div>
             <p className="text-sm text-muted-foreground">
-              সাপ্লায়ার থেকে পণ্য ক্রয় ও স্টক ইন
+              {isPostedEdit
+                ? "পূর্বের স্টক ও পেমেন্ট রিভার্স করে নতুন সংস্করণ সংরক্ষণ করা হবে"
+                : "সাপ্লায়ার থেকে পণ্য ক্রয় ও স্টক ইন"}
             </p>
           </div>
         </div>
       </div>
+
+      {isPostedEdit && (
+        <div
+          role="note"
+          className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50/80 px-3.5 py-2.5 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+        >
+          <Info className="mt-0.5 size-4 shrink-0" />
+          <div className="space-y-1">
+            <p>
+              <strong>নোট:</strong> গড় ক্রয়মূল্য (avgCost) এখন থেকে নতুনভাবে
+              হিসাব হবে; ইতিমধ্যে সম্পন্ন বিক্রয়ের খরচ পূর্বের মতোই থাকবে।
+            </p>
+            {allocatedLaterDec.gt(0) && (
+              <p>
+                এই ক্রয়ে পরবর্তীতে সাপ্লায়ার পরিশোধ হয়েছে:{" "}
+                <strong className="tabular-nums">
+                  {formatBDT(allocatedLaterDec)}
+                </strong>
+              </p>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Purchase Info */}
       <Card>
@@ -653,11 +821,31 @@ export function PurchaseForm({
                   >
                     <div className="min-w-0">
                       <p className="truncate font-medium">
-                        {p.nameBn || p.name}
+                        <HighlightedText
+                          text={p.nameBn || p.name}
+                          query={productQuery}
+                        />
                       </p>
-                      <p className="text-xs text-muted-foreground">
-                        {p.sku}
-                        {p.nameBn ? ` • ${p.name}` : ""}
+                      <p className="truncate text-xs text-muted-foreground">
+                        <HighlightedText text={p.sku} query={productQuery} />
+                        {p.nameBn && (
+                          <>
+                            {" • "}
+                            <HighlightedText
+                              text={p.name}
+                              query={productQuery}
+                            />
+                          </>
+                        )}
+                        {p.brandName && (
+                          <>
+                            {" • ব্র্যান্ড: "}
+                            <HighlightedText
+                              text={p.brandName}
+                              query={productQuery}
+                            />
+                          </>
+                        )}
                       </p>
                     </div>
                     <span className="ml-2 shrink-0 text-xs text-muted-foreground">
@@ -916,6 +1104,19 @@ export function PurchaseForm({
                 disabled={isPending}
               />
             </div>
+
+            {isPostedEdit && (
+              <div className="space-y-1.5 rounded-lg border border-amber-300 bg-amber-50/70 p-3 dark:border-amber-800 dark:bg-amber-950/30">
+                <Label htmlFor="pur-edit-reason">সংশোধনের কারণ *</Label>
+                <Input
+                  id="pur-edit-reason"
+                  value={editReason}
+                  onChange={(e) => setEditReason(e.target.value)}
+                  placeholder="যেমন: পণ্যের দর বা পরিমাণ ঠিক করা"
+                  disabled={isPending}
+                />
+              </div>
+            )}
           </CardContent>
         </Card>
 
@@ -983,21 +1184,23 @@ export function PurchaseForm({
             </div>
 
             <div className="flex flex-col gap-2 pt-3 sm:flex-row sm:justify-end">
-              <Button
-                type="button"
-                variant="outline"
-                disabled={isPending}
-                onClick={() => handleSave("DRAFT")}
-              >
-                {isPending && submittingStatus === "DRAFT" ? (
-                  <>
-                    <Loader2 className="mr-2 size-4 animate-spin" />
-                    খসড়া সেভ হচ্ছে...
-                  </>
-                ) : (
-                  "খসড়া সেভ"
-                )}
-              </Button>
+              {!isPostedEdit && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={isPending}
+                  onClick={() => handleSave("DRAFT")}
+                >
+                  {isPending && submittingStatus === "DRAFT" ? (
+                    <>
+                      <Loader2 className="mr-2 size-4 animate-spin" />
+                      খসড়া সেভ হচ্ছে...
+                    </>
+                  ) : (
+                    "খসড়া সেভ"
+                  )}
+                </Button>
+              )}
               <Button
                 type="button"
                 disabled={isPending}
@@ -1006,8 +1209,10 @@ export function PurchaseForm({
                 {isPending && submittingStatus === "POSTED" ? (
                   <>
                     <Loader2 className="mr-2 size-4 animate-spin" />
-                    পোস্ট হচ্ছে...
+                    {isPostedEdit ? "সংশোধন সেভ হচ্ছে..." : "পোস্ট হচ্ছে..."}
                   </>
+                ) : isPostedEdit ? (
+                  "সংশোধন সেভ করুন"
                 ) : (
                   "সেভ ও পোস্ট"
                 )}

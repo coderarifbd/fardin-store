@@ -9,6 +9,7 @@ import { db } from "@/lib/db";
 import { dhakaNow } from "@/lib/dates";
 import { div, mul, round2, toDec, type DecimalInput } from "@/lib/money";
 import { writeAuditLog } from "@/lib/services/audit";
+import { smartSearchProductIds } from "@/lib/services/product-search";
 import {
   formatStock,
   standardFactor,
@@ -259,15 +260,22 @@ export async function listProducts(
   const andConditions: Prisma.ProductWhereInput[] = [];
 
   const search = params.search?.trim();
+  let rankedSearchIds: string[] | null = null;
   if (search) {
-    andConditions.push({
-      OR: [
-        { name: { contains: search, mode: "insensitive" } },
-        { nameBn: { contains: search, mode: "insensitive" } },
-        { sku: { contains: search, mode: "insensitive" } },
-        { barcode: { contains: search, mode: "insensitive" } },
-      ],
+    rankedSearchIds = await smartSearchProductIds(search, {
+      activeOnly: params.status === "active",
+      limit: 250,
     });
+    if (rankedSearchIds.length === 0) {
+      return {
+        items: [],
+        total: 0,
+        page,
+        pageSize,
+        totalPages: 1,
+      };
+    }
+    andConditions.push({ id: { in: rankedSearchIds } });
   }
 
   if (params.categoryId) {
@@ -298,7 +306,7 @@ export async function listProducts(
   const where: Prisma.ProductWhereInput =
     andConditions.length > 0 ? { AND: andConditions } : {};
 
-  const [total, rows] = await Promise.all([
+  const [total, rawRows] = await Promise.all([
     db.product.count({ where }),
     db.product.findMany({
       where,
@@ -330,10 +338,18 @@ export async function listProducts(
         },
       },
       orderBy: [{ createdAt: "desc" }],
-      skip: (page - 1) * pageSize,
-      take: pageSize,
+      skip: rankedSearchIds ? 0 : (page - 1) * pageSize,
+      take: rankedSearchIds ? 250 : pageSize,
     }),
   ]);
+
+  let rows = rawRows;
+  if (rankedSearchIds) {
+    const rankMap = new Map(rankedSearchIds.map((id, i) => [id, i]));
+    rows = [...rawRows]
+      .sort((a, b) => (rankMap.get(a.id) ?? 9999) - (rankMap.get(b.id) ?? 9999))
+      .slice((page - 1) * pageSize, page * pageSize);
+  }
 
   const items: ProductListItem[] = rows.map((p) => {
     const stockDec = toDec(p.stockQty);

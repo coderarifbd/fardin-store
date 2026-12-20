@@ -91,9 +91,11 @@ model User {
   purchaseReturns PurchaseReturn[]
   stockMovements  StockMovement[]
   transactions     Transaction[]
-  expenses         Expense[]
-  salaryPayments   SalaryPayment[]
-  employee         Employee?
+  expenses          Expense[]
+  salaryPayments    SalaryPayment[]
+  saleRevisions     SaleRevision[]
+  purchaseRevisions PurchaseRevision[]
+  employee          Employee?
 
   @@map("users")
 }
@@ -299,6 +301,7 @@ model Purchase {
   createdBy          User                @relation(fields: [createdById], references: [id], onDelete: Restrict)
   items              PurchaseItem[]
   returns            PurchaseReturn[]
+  revisions          PurchaseRevision[]
   paymentAllocations PaymentAllocation[]
 
   @@index([date])
@@ -353,6 +356,7 @@ model Sale {
   createdBy          User                @relation(fields: [createdById], references: [id], onDelete: Restrict)
   items              SaleItem[]
   returns            SaleReturn[]
+  revisions          SaleRevision[]
   paymentAllocations PaymentAllocation[]
 
   @@index([date])
@@ -731,4 +735,42 @@ model Counter {
   value Int    @default(0)
 
   @@map("counters")
+}
+
+model SaleRevision {
+  id         String   @id @default(cuid())
+  saleId     String
+  version    Int
+  reason     String
+  snapshot   Json
+  editedById String
+  editedAt   DateTime @default(now())
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  sale     Sale @relation(fields: [saleId], references: [id], onDelete: Restrict)
+  editedBy User @relation(fields: [editedById], references: [id], onDelete: Restrict)
+
+  @@unique([saleId, version])
+  @@index([saleId, version])
+  @@map("sale_revisions")
+}
+
+model PurchaseRevision {
+  id         String   @id @default(cuid())
+  purchaseId String
+  version    Int
+  reason     String
+  snapshot   Json
+  editedById String
+  editedAt   DateTime @default(now())
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  purchase Purchase @relation(fields: [purchaseId], references: [id], onDelete: Restrict)
+  editedBy User     @relation(fields: [editedById], references: [id], onDelete: Restrict)
+
+  @@unique([purchaseId, version])
+  @@index([purchaseId, version])
+  @@map("purchase_revisions")
 }

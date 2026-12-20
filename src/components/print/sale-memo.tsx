@@ -26,6 +26,7 @@ export interface SaleMemoPayload {
   paid: string;
   due: string;
   change?: string;
+  isRevised?: boolean;
   payments: Array<{ accountName: string; amount: string }>;
   items: Array<{
     productName: string;
@@ -82,7 +83,14 @@ export function SaleMemo({
           <div className="space-y-0.5 border-b border-dashed border-black py-1.5 text-[10px]">
             <div className="flex justify-between">
               <span>মেমো নং:</span>
-              <span className="tabular-nums font-semibold">{sale.invoiceNo}</span>
+              <span className="tabular-nums font-semibold">
+                {sale.invoiceNo}
+                {sale.isRevised && (
+                  <span className="ml-1 rounded border border-black px-1 text-[9px] font-medium">
+                    সংশোধিত
+                  </span>
+                )}
+              </span>
             </div>
             <div className="flex justify-between">
               <span>তারিখ:</span>
@@ -215,6 +223,11 @@ export function SaleMemo({
           <div className="space-y-0.5 sm:text-right">
             <p className="tabular-nums font-semibold">
               মেমো নং: {sale.invoiceNo}
+              {sale.isRevised && (
+                <span className="ml-2 rounded border border-black px-1.5 py-0.5 text-[11px] font-medium">
+                  সংশোধিত
+                </span>
+              )}
             </p>
             <p>তারিখ: {formatDateBn(sale.date, { withTime: true })}</p>
             <p>বিক্রয়কর্মী: {sale.cashierName}</p>

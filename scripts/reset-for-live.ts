@@ -223,11 +223,13 @@ async function main() {
     const delRecurringExpenses = (await tx.recurringExpense.deleteMany()).count;
     const delTransactions = (await tx.transaction.deleteMany()).count;
 
+    const delSaleRevisions = (await tx.saleRevision.deleteMany()).count;
     const delSaleReturnItems = (await tx.saleReturnItem.deleteMany()).count;
     const delSaleReturns = (await tx.saleReturn.deleteMany()).count;
     const delSaleItems = (await tx.saleItem.deleteMany()).count;
     const delSales = (await tx.sale.deleteMany()).count;
 
+    const delPurchaseRevisions = (await tx.purchaseRevision.deleteMany()).count;
     const delPurchaseReturnItems = (await tx.purchaseReturnItem.deleteMany())
       .count;
     const delPurchaseReturns = (await tx.purchaseReturn.deleteMany()).count;
@@ -301,10 +303,12 @@ async function main() {
       deleted: {
         sales: delSales,
         sale_items: delSaleItems,
+        sale_revisions: delSaleRevisions,
         sale_returns: delSaleReturns,
         sale_return_items: delSaleReturnItems,
         purchases: delPurchases,
         purchase_items: delPurchaseItems,
+        purchase_revisions: delPurchaseRevisions,
         purchase_returns: delPurchaseReturns,
         purchase_return_items: delPurchaseReturnItems,
         stock_movements: delStockMovements,

@@ -3,9 +3,10 @@
 import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Ban, Loader2, Printer, RotateCcw } from "lucide-react";
+import { ArrowLeft, Ban, Loader2, Pencil, Printer, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { cancelSaleAction } from "@/actions/sale";
+import { RevisionHistoryCard } from "@/components/print/revision-history-card";
 import { SaleMemo, type MemoPrintMode } from "@/components/print/sale-memo";
 import { SaleReturnSlip } from "@/components/print/sale-return-slip";
 import { Badge } from "@/components/ui/badge";
@@ -152,6 +153,11 @@ export function SaleDetailView({
               >
                 {STATUS_LABELS_BN[sale.status]}
               </Badge>
+              {sale.isRevised && (
+                <Badge variant="outline" className="text-xs">
+                  সংশোধিত
+                </Badge>
+              )}
               {sale.returnStatus === "PARTIAL" && (
                 <Badge
                   variant="outline"
@@ -177,6 +183,12 @@ export function SaleDetailView({
         </div>
 
         <div className="flex flex-wrap gap-2">
+          {sale.canEdit && (
+            <LinkButton variant="outline" href={`/sales/${sale.id}/edit`}>
+              <Pencil className="mr-1.5 size-4" />
+              এডিট
+            </LinkButton>
+          )}
           <Button
             type="button"
             variant="outline"
@@ -363,6 +375,9 @@ export function SaleDetailView({
           </CardContent>
         </Card>
       )}
+
+      {/* Revision History (screen only) */}
+      <RevisionHistoryCard revisions={sale.revisions} />
 
       {/* Cancel Dialog */}
       <Dialog open={cancelOpen} onOpenChange={setCancelOpen}>

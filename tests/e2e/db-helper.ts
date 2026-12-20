@@ -325,6 +325,7 @@ async function main() {
         });
       }
       if (saleIds.length) {
+        await tx.saleRevision.deleteMany({ where: { saleId: { in: saleIds } } });
         await tx.saleItem.deleteMany({ where: { saleId: { in: saleIds } } });
         await tx.sale.deleteMany({ where: { id: { in: saleIds } } });
       }
@@ -342,6 +343,9 @@ async function main() {
             where: { id: { in: pRets.map((r) => r.id) } },
           });
         }
+        await tx.purchaseRevision.deleteMany({
+          where: { purchaseId: { in: purchaseIds } },
+        });
         await tx.purchaseItem.deleteMany({
           where: { purchaseId: { in: purchaseIds } },
         });

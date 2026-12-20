@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Decimal from "decimal.js";
 import {
@@ -10,6 +10,7 @@ import {
   Loader2,
   Minus,
   Plus,
+  Search,
   SlidersHorizontal,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -22,14 +23,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from "@/components/ui/command";
+import { HighlightedText } from "@/components/ui/highlighted-text";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { LinkButton } from "@/components/ui/link-button";
@@ -54,6 +48,8 @@ import {
   toBanglaDigits,
   toDec,
 } from "@/lib/money";
+import { rankProductMatches } from "@/lib/search-utils";
+import type { SmartSearchProductResult } from "@/lib/services/product-search";
 import type { StockAdjustProductOption } from "@/lib/services/stock";
 import { cn } from "@/lib/utils";
 
@@ -71,6 +67,15 @@ export function StockAdjustForm({
     products.find((p) => p.id === initialProductId) ?? null;
 
   const [productPickerOpen, setProductPickerOpen] = useState(false);
+  const [productQuery, setProductQuery] = useState("");
+  const [highlightedIdx, setHighlightedIdx] = useState(0);
+  const [remoteState, setRemoteState] = useState<{
+    query: string;
+    results: Array<StockAdjustProductOption & { brandName?: string | null }>;
+  } | null>(null);
+  const [extraProducts, setExtraProducts] = useState<
+    Record<string, StockAdjustProductOption & { brandName?: string | null }>
+  >({});
   const [productId, setProductId] = useState<string>(initialProduct?.id ?? "");
   const [unitId, setUnitId] = useState<string>(
     initialProduct?.baseUnitId ?? initialProduct?.units[0]?.unitId ?? "",
@@ -81,7 +86,86 @@ export function StockAdjustForm({
   const [note, setNote] = useState("");
   const [isPending, startTransition] = useTransition();
 
-  const selectedProduct = products.find((p) => p.id === productId) ?? null;
+  const allProductsById = useMemo(() => {
+    const map = new Map<
+      string,
+      StockAdjustProductOption & { brandName?: string | null }
+    >();
+    for (const p of Object.values(extraProducts)) map.set(p.id, p);
+    for (const p of products) map.set(p.id, p);
+    return map;
+  }, [extraProducts, products]);
+
+  const mergeRemote = useCallback((rows: SmartSearchProductResult[]) => {
+    const mapped: Array<
+      StockAdjustProductOption & { brandName?: string | null }
+    > = rows.map((r) => ({
+      id: r.id,
+      sku: r.sku,
+      name: r.name,
+      nameBn: r.nameBn,
+      brandName: r.brandName,
+      baseUnitId: r.baseUnitId,
+      baseUnitNameBn: r.baseUnitNameBn,
+      stockQty: r.stockQty,
+      stockDisplay: r.stockDisplay,
+      avgCost: r.avgCost ?? "0.00",
+      units: r.units.map((u) => ({
+        unitId: u.unitId,
+        name: u.name,
+        nameBn: u.nameBn,
+        factor: u.factor,
+        allowFraction: u.allowFraction,
+      })),
+    }));
+    if (mapped.length > 0) {
+      setExtraProducts((prev) => {
+        const next = { ...prev };
+        for (const p of mapped) next[p.id] = p;
+        return next;
+      });
+    }
+    return mapped;
+  }, []);
+
+  useEffect(() => {
+    const q = productQuery.trim();
+    if (!q) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `/api/products/search?mode=stock&q=${encodeURIComponent(q)}`,
+          { signal: controller.signal },
+        );
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          products?: SmartSearchProductResult[];
+        };
+        const mapped = mergeRemote(data.products ?? []);
+        setRemoteState({ query: q, results: mapped });
+      } catch {
+        // Ignore abort/network errors
+      }
+    }, 250);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [productQuery, mergeRemote]);
+
+  const trimmedQuery = productQuery.trim();
+  const filteredProducts = useMemo(() => {
+    if (!trimmedQuery) return products.slice(0, 20);
+    if (remoteState?.query === trimmedQuery) return remoteState.results;
+    return rankProductMatches(
+      Array.from(allProductsById.values()),
+      trimmedQuery,
+      20,
+    );
+  }, [trimmedQuery, products, remoteState, allProductsById]);
+
+  const selectedProduct = allProductsById.get(productId) ?? null;
   const selectedUnit =
     selectedProduct?.units.find((u) => u.unitId === unitId) ?? null;
 
@@ -89,6 +173,8 @@ export function StockAdjustForm({
     setProductId(prod.id);
     setUnitId(prod.baseUnitId || prod.units[0]?.unitId || "");
     setProductPickerOpen(false);
+    setProductQuery("");
+    setHighlightedIdx(0);
   };
 
   const handleReasonChange = (nextReason: "ADJUSTMENT" | "DAMAGE") => {
@@ -243,39 +329,105 @@ export function StockAdjustForm({
                   </span>
                   <ChevronsUpDown className="ml-2 size-4 shrink-0 opacity-50" />
                 </PopoverTrigger>
-                <PopoverContent className="w-[var(--anchor-width)] p-0" align="start">
-                  <Command>
-                    <CommandInput placeholder="নাম বা SKU লিখুন..." />
-                    <CommandList>
-                      <CommandEmpty>কোনো প্রোডাক্ট পাওয়া যায়নি</CommandEmpty>
-                      <CommandGroup>
-                        {products.map((prod) => (
-                          <CommandItem
-                            key={prod.id}
-                            value={`${prod.name} ${prod.nameBn ?? ""} ${prod.sku}`}
-                            onSelect={() => handleSelectProduct(prod)}
-                          >
-                            <Check
-                              className={cn(
-                                "mr-2 size-4",
-                                prod.id === productId
-                                  ? "opacity-100"
-                                  : "opacity-0",
-                              )}
-                            />
-                            <div className="flex flex-1 items-center justify-between gap-2 min-w-0">
-                              <span className="truncate">
-                                {prod.nameBn || prod.name}
-                              </span>
-                              <span className="shrink-0 text-xs text-muted-foreground">
-                                {prod.stockDisplay}
-                              </span>
-                            </div>
-                          </CommandItem>
-                        ))}
-                      </CommandGroup>
-                    </CommandList>
-                  </Command>
+                <PopoverContent className="w-[var(--anchor-width)] p-2" align="start">
+                  <div className="relative mb-2">
+                    <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                    <Input
+                      value={productQuery}
+                      onChange={(e) => {
+                        setProductQuery(e.target.value);
+                        setHighlightedIdx(0);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "ArrowDown") {
+                          e.preventDefault();
+                          setHighlightedIdx((prev) =>
+                            filteredProducts.length > 0
+                              ? (prev + 1) % filteredProducts.length
+                              : 0,
+                          );
+                        } else if (e.key === "ArrowUp") {
+                          e.preventDefault();
+                          setHighlightedIdx((prev) =>
+                            filteredProducts.length > 0
+                              ? (prev - 1 + filteredProducts.length) %
+                                filteredProducts.length
+                              : 0,
+                          );
+                        } else if (e.key === "Enter") {
+                          e.preventDefault();
+                          const target =
+                            filteredProducts[highlightedIdx] ??
+                            filteredProducts[0];
+                          if (target) handleSelectProduct(target);
+                        } else if (e.key === "Escape") {
+                          e.preventDefault();
+                          setProductPickerOpen(false);
+                        }
+                      }}
+                      placeholder="নাম, ব্র্যান্ড, SKU বা বারকোড লিখুন..."
+                      className="h-8 pl-8 text-xs"
+                      autoFocus
+                    />
+                  </div>
+                  <div className="max-h-60 overflow-y-auto space-y-0.5">
+                    {filteredProducts.length === 0 ? (
+                      <p className="py-5 text-center text-xs text-muted-foreground">
+                        কোনো প্রোডাক্ট পাওয়া যায়নি
+                      </p>
+                    ) : (
+                      filteredProducts.map((prod, idx) => (
+                        <button
+                          key={prod.id}
+                          type="button"
+                          onClick={() => handleSelectProduct(prod)}
+                          className={cn(
+                            "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm",
+                            idx === highlightedIdx
+                              ? "bg-accent text-accent-foreground"
+                              : "hover:bg-muted",
+                          )}
+                        >
+                          <Check
+                            className={cn(
+                              "size-4 shrink-0",
+                              prod.id === productId
+                                ? "opacity-100"
+                                : "opacity-0",
+                            )}
+                          />
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate font-medium">
+                              <HighlightedText
+                                text={prod.nameBn || prod.name}
+                                query={productQuery}
+                              />
+                            </p>
+                            <p className="truncate text-xs text-muted-foreground">
+                              <HighlightedText
+                                text={prod.sku}
+                                query={productQuery}
+                              />
+                              {"brandName" in prod &&
+                                typeof prod.brandName === "string" &&
+                                prod.brandName && (
+                                  <>
+                                    {" • ব্র্যান্ড: "}
+                                    <HighlightedText
+                                      text={prod.brandName}
+                                      query={productQuery}
+                                    />
+                                  </>
+                                )}
+                            </p>
+                          </div>
+                          <span className="shrink-0 text-xs text-muted-foreground">
+                            {prod.stockDisplay}
+                          </span>
+                        </button>
+                      ))
+                    )}
+                  </div>
                 </PopoverContent>
               </Popover>
 

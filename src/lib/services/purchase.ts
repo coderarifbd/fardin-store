@@ -2,7 +2,7 @@ import Decimal from "decimal.js";
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import type { DocStatus, Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
-import { DHAKA_TZ, type DateRange } from "@/lib/dates";
+import { DHAKA_TZ, dhakaNow, type DateRange } from "@/lib/dates";
 import {
   add,
   div,
@@ -12,6 +12,12 @@ import {
   toDec,
   type DecimalInput,
 } from "@/lib/money";
+import {
+  buildRevisionChanges,
+  type RevisionHistoryEntry,
+  type RevisionLineSnapshot,
+  type RevisionSnapshotData,
+} from "@/lib/revision-utils";
 import { writeAuditLog } from "@/lib/services/audit";
 import {
   formatStock,
@@ -20,11 +26,16 @@ import {
   type QtyUnitLike,
 } from "@/lib/units-core";
 import type {
+  EditPostedPurchaseInput,
   PurchaseInput,
   PurchaseItemInput,
 } from "@/lib/validations/purchase";
 
 export const PURCHASES_PAGE_SIZE = 25;
+
+export function purchaseActivePaymentRefType(revisionCount: number): string {
+  return revisionCount <= 0 ? "PURCHASE" : `PURCHASE_AMEND_V${revisionCount}`;
+}
 
 export interface RawPurchaseLineForCalc {
   productId: string;
@@ -743,6 +754,7 @@ export async function cancelPurchase(
       where: { id },
       include: {
         returns: { select: { id: true }, take: 1 },
+        revisions: { select: { id: true } },
         items: {
           include: {
             product: {
@@ -831,10 +843,13 @@ export async function cancelPurchase(
       });
     }
 
-    // Refund paid transactions (IN) & restore account balance
+    // Refund active paid transactions (IN) & restore account balance
+    const activeRefType = purchaseActivePaymentRefType(
+      purchase.revisions?.length ?? 0,
+    );
     const paidTxns = await tx.transaction.findMany({
       where: {
-        refType: "PURCHASE",
+        refType: activeRefType,
         refId: purchase.id,
         direction: "OUT",
         status: "POSTED",
@@ -911,6 +926,538 @@ export async function cancelPurchase(
   });
 }
 
+/**
+ * Amends a POSTED purchase inside ONE prisma.$transaction:
+ * - Blocks if purchase has returns, if any product stock would become negative,
+ *   or if paid + prior supplier payment allocations exceed new total.
+ * - Reverses old stock & payment effects (with PURCHASE_AMEND_REVERSAL) and
+ *   posts new version (with PURCHASE_AMEND / PURCHASE_AMEND_V{n}).
+ * - Recomputes product avgCost going forward (cost of already-made sales is not retroactively changed).
+ * - Preserves the same invoiceNo and saves a PurchaseRevision snapshot + AuditLog.
+ */
+export async function editPostedPurchase(
+  input: EditPostedPurchaseInput,
+  actorId: string,
+  prismaClient: typeof db = db,
+): Promise<{ id: string; invoiceNo: string }> {
+  const trimmedReason = input.reason.trim();
+  if (trimmedReason.length < 2) {
+    throw new Error("সংশোধনের কারণ লিখুন");
+  }
+
+  const now = dhakaNow();
+  const purchaseDate = parseDhakaPurchaseDate(input.date);
+
+  return prismaClient.$transaction(async (tx) => {
+    const purchase = await tx.purchase.findUnique({
+      where: { id: input.id },
+      include: {
+        supplier: { select: { id: true, name: true, balance: true } },
+        returns: { select: { id: true }, take: 1 },
+        revisions: { select: { id: true, version: true } },
+        paymentAllocations: {
+          where: { transaction: { status: "POSTED" } },
+          select: { id: true, amount: true },
+        },
+        items: {
+          include: {
+            product: {
+              select: {
+                id: true,
+                name: true,
+                nameBn: true,
+                stockQty: true,
+                avgCost: true,
+              },
+            },
+            unit: { select: { id: true, nameBn: true } },
+          },
+          orderBy: { createdAt: "asc" },
+        },
+      },
+    });
+
+    if (!purchase) {
+      throw new Error("ক্রয় পাওয়া যায়নি");
+    }
+    if (purchase.status !== "POSTED") {
+      throw new Error("শুধুমাত্র পোস্টেড ক্রয় সংশোধন করা যাবে");
+    }
+    if (purchase.returns.length > 0) {
+      throw new Error(
+        "এই ক্রয়ে ফেরত এন্ট্রি আছে — আগে ফেরত বাতিল করুন",
+      );
+    }
+
+    const allocatedLater = round2(
+      purchase.paymentAllocations.reduce(
+        (acc, a) => add(acc, a.amount),
+        new Decimal(0),
+      ),
+    );
+
+    if (allocatedLater.gt(0) && input.supplierId !== purchase.supplierId) {
+      throw new Error(
+        "এই ক্রয়ে ইতিমধ্যে সাপ্লায়ার পরিশোধ হয়েছে — সাপ্লায়ার পরিবর্তন করা যাবে না",
+      );
+    }
+
+    const newSupplier = await tx.supplier.findUnique({
+      where: { id: input.supplierId },
+      select: { id: true, name: true, balance: true, isActive: true },
+    });
+    if (!newSupplier || !newSupplier.isActive) {
+      throw new Error("নির্বাচিত সাপ্লায়ার পাওয়া যায়নি বা নিষ্ক্রিয়");
+    }
+
+    const mergedItems = mergeDuplicatePurchaseItems(input.items);
+
+    const allProductIds = Array.from(
+      new Set([
+        ...purchase.items.map((i) => i.productId),
+        ...mergedItems.map((i) => i.productId),
+      ]),
+    );
+    const products = await tx.product.findMany({
+      where: { id: { in: allProductIds } },
+      include: {
+        productUnits: {
+          include: {
+            unit: { select: { id: true, nameBn: true, allowFraction: true } },
+          },
+        },
+      },
+    });
+    const productMap = new Map(products.map((p) => [p.id, p]));
+
+    const rawLines: RawPurchaseLineForCalc[] = mergedItems.map((item) => {
+      const p = productMap.get(item.productId);
+      if (!p || !p.isActive) {
+        throw new Error("নির্বাচিত প্রোডাক্ট পাওয়া যায়নি বা নিষ্ক্রিয়");
+      }
+      const pu = p.productUnits.find((u) => u.unitId === item.unitId);
+      if (!pu) {
+        throw new Error(
+          `"${p.nameBn || p.name}" প্রোডাক্টে এই ইউনিট কনফিগার করা নেই`,
+        );
+      }
+      return {
+        productId: item.productId,
+        unitId: item.unitId,
+        qty: item.qty,
+        factor: pu.factor,
+        unitPrice: item.unitPrice,
+        unit: pu.unit,
+      };
+    });
+
+    const computed = computePurchaseLines({
+      items: rawLines,
+      discount: input.discount || 0,
+      transportCost: input.transportCost || 0,
+    });
+
+    const newInitialPaid = round2(input.paid || 0);
+    if (newInitialPaid.lt(0)) {
+      throw new Error("পরিশোধের পরিমাণ নেগেটিভ হতে পারবে না");
+    }
+    if (computed.total.lt(allocatedLater)) {
+      throw new Error(
+        `এই ক্রয়ে ইতিমধ্যে ৳${allocatedLater.toFixed(2)} পরিশোধ করা হয়েছে; নতুন মোট বিল তার চেয়ে কম হতে পারবে না`,
+      );
+    }
+
+    const newPaidTotal = round2(add(newInitialPaid, allocatedLater));
+    if (newPaidTotal.gt(computed.total)) {
+      throw new Error(
+        "মোট পরিশোধ (আগের পেমেন্টসহ) নতুন বিলের চেয়ে বেশি হতে পারবে না",
+      );
+    }
+    const newDue = round2(sub(computed.total, newPaidTotal));
+    const accountId = newInitialPaid.gt(0)
+      ? input.accountId?.trim() || null
+      : null;
+
+    if (newInitialPaid.gt(0) && !accountId) {
+      throw new Error("পেমেন্টের জন্য একটি অ্যাকাউন্ট নির্বাচন করুন");
+    }
+
+    let newPayAccount: { id: string; name: string; balance: Prisma.Decimal } | null =
+      null;
+    if (accountId) {
+      newPayAccount = await tx.account.findUnique({
+        where: { id: accountId },
+        select: { id: true, name: true, balance: true },
+      });
+      if (!newPayAccount) {
+        throw new Error("নির্বাচিত অ্যাকাউন্ট পাওয়া যায়নি");
+      }
+    }
+
+    // Step 1: Verify final stock for every touched product will NOT go negative
+    const oldQtyByProd = new Map<string, Decimal>();
+    for (const oldItem of purchase.items) {
+      oldQtyByProd.set(
+        oldItem.productId,
+        add(oldQtyByProd.get(oldItem.productId) ?? 0, oldItem.qtyBase),
+      );
+    }
+    const newQtyByProd = new Map<string, Decimal>();
+    for (const newLine of computed.lines) {
+      newQtyByProd.set(
+        newLine.productId,
+        add(newQtyByProd.get(newLine.productId) ?? 0, newLine.qtyBase),
+      );
+    }
+
+    for (const productId of allProductIds) {
+      const p = productMap.get(productId)!;
+      const curStock = toDec(p.stockQty);
+      const removed = oldQtyByProd.get(productId) ?? new Decimal(0);
+      const added = newQtyByProd.get(productId) ?? new Decimal(0);
+      const finalStock = add(sub(curStock, removed), added).toDecimalPlaces(
+        3,
+        Decimal.ROUND_HALF_UP,
+      );
+      if (finalStock.lt(0)) {
+        const label = p.nameBn || p.name;
+        throw new Error(
+          `"${label}" এর স্টক নেগেটিভ হয়ে যাবে, তাই ক্রয়টি সংশোধন করা যাবে না`,
+        );
+      }
+    }
+
+    // Step 2: Determine revision version & active old payment transactions
+    const prevRevCount = purchase.revisions.length;
+    const nextVersion = prevRevCount + 1;
+    const prevActiveRefType = purchaseActivePaymentRefType(prevRevCount);
+    const nextActiveRefType = purchaseActivePaymentRefType(nextVersion);
+
+    const oldPaidTxns = await tx.transaction.findMany({
+      where: {
+        refType: prevActiveRefType,
+        refId: purchase.id,
+        direction: "OUT",
+        status: "POSTED",
+      },
+      include: { account: { select: { id: true, name: true, balance: true } } },
+      orderBy: { createdAt: "asc" },
+    });
+
+    // Step 3: Reverse old stock movements & apply new stock movements with avgCost recomputation
+    const runningByProduct = new Map<
+      string,
+      { stock: Decimal; avgCost: Decimal }
+    >();
+    for (const p of products) {
+      runningByProduct.set(p.id, {
+        stock: toDec(p.stockQty),
+        avgCost: toDec(p.avgCost),
+      });
+    }
+
+    for (const oldItem of purchase.items) {
+      const cur = runningByProduct.get(oldItem.productId)!;
+      const qtyBase = toDec(oldItem.qtyBase).toDecimalPlaces(
+        3,
+        Decimal.ROUND_HALF_UP,
+      );
+      const costPerBase = round2(oldItem.costPerBase);
+
+      const reversed = computeReversedWeightedAvg(
+        cur.stock,
+        cur.avgCost,
+        qtyBase,
+        costPerBase,
+      );
+      // If some stock from this purchase was already sold, transient stock can dip < 0 before new lines add back;
+      // final stock >= 0 was already verified above, and avgCost will be set from the new costPerBase going forward.
+      const nextStock = reversed
+        ? reversed.newStock
+        : sub(cur.stock, qtyBase).toDecimalPlaces(3, Decimal.ROUND_HALF_UP);
+      const nextAvg = reversed ? reversed.newAvg : cur.avgCost;
+
+      runningByProduct.set(oldItem.productId, {
+        stock: nextStock,
+        avgCost: nextAvg,
+      });
+
+      await tx.stockMovement.create({
+        data: {
+          productId: oldItem.productId,
+          date: now,
+          type: "ADJUSTMENT",
+          qtyBase: qtyBase.negated().toFixed(3),
+          costPerBase: costPerBase.toFixed(2),
+          balanceAfter: nextStock.toFixed(3),
+          refType: "PURCHASE_AMEND_REVERSAL",
+          refId: purchase.id,
+          note: `ক্রয় সংশোধন #${nextVersion} রিভার্স (${purchase.invoiceNo}): ${trimmedReason}`,
+          createdById: actorId,
+        },
+      });
+    }
+
+    for (const line of computed.lines) {
+      const cur = runningByProduct.get(line.productId)!;
+      const { newStock, newAvg } = computeNewWeightedAvg(
+        cur.stock,
+        cur.avgCost,
+        line.qtyBase,
+        line.costPerBase,
+      );
+      runningByProduct.set(line.productId, { stock: newStock, avgCost: newAvg });
+
+      await tx.stockMovement.create({
+        data: {
+          productId: line.productId,
+          date: purchaseDate,
+          type: "PURCHASE",
+          qtyBase: line.qtyBase.toFixed(3),
+          costPerBase: line.costPerBase.toFixed(2),
+          balanceAfter: newStock.toFixed(3),
+          refType: "PURCHASE_AMEND",
+          refId: purchase.id,
+          note: `ক্রয় সংশোধন #${nextVersion} (${purchase.invoiceNo}): ${trimmedReason}`,
+          createdById: actorId,
+        },
+      });
+    }
+
+    for (const [productId, state] of runningByProduct.entries()) {
+      await tx.product.update({
+        where: { id: productId },
+        data: {
+          stockQty: state.stock.toFixed(3),
+          avgCost: state.avgCost.toFixed(2),
+        },
+      });
+    }
+
+    // Step 4: Reverse old payment transactions & post new payment transaction
+    const accountRunningBal = new Map<string, Decimal>();
+    for (const oldTxn of oldPaidTxns) {
+      if (!accountRunningBal.has(oldTxn.accountId)) {
+        accountRunningBal.set(oldTxn.accountId, round2(oldTxn.account.balance));
+      }
+    }
+    if (newPayAccount && !accountRunningBal.has(newPayAccount.id)) {
+      accountRunningBal.set(newPayAccount.id, round2(newPayAccount.balance));
+    }
+
+    for (const oldTxn of oldPaidTxns) {
+      const amt = round2(oldTxn.amount);
+      const nextBal = round2(add(accountRunningBal.get(oldTxn.accountId)!, amt));
+      accountRunningBal.set(oldTxn.accountId, nextBal);
+
+      await tx.transaction.create({
+        data: {
+          accountId: oldTxn.accountId,
+          date: now,
+          direction: "IN",
+          amount: amt.toFixed(2),
+          category: "REFUND",
+          status: "POSTED",
+          refType: "PURCHASE_AMEND_REVERSAL",
+          refId: purchase.id,
+          partyType: "SUPPLIER",
+          partyId: purchase.supplierId,
+          note: `ক্রয় সংশোধন #${nextVersion} রিভার্স (${purchase.invoiceNo}): ${trimmedReason}`,
+          createdById: actorId,
+        },
+      });
+    }
+
+    if (newInitialPaid.gt(0) && newPayAccount) {
+      const nextBal = round2(
+        sub(accountRunningBal.get(newPayAccount.id)!, newInitialPaid),
+      );
+      accountRunningBal.set(newPayAccount.id, nextBal);
+
+      await tx.transaction.create({
+        data: {
+          accountId: newPayAccount.id,
+          date: purchaseDate,
+          direction: "OUT",
+          amount: newInitialPaid.toFixed(2),
+          category: "PURCHASE",
+          status: "POSTED",
+          refType: nextActiveRefType,
+          refId: purchase.id,
+          partyType: "SUPPLIER",
+          partyId: newSupplier.id,
+          note: `ক্রয় সংশোধন #${nextVersion} (${purchase.invoiceNo})`,
+          createdById: actorId,
+        },
+      });
+    }
+
+    for (const [accId, bal] of accountRunningBal.entries()) {
+      await tx.account.update({
+        where: { id: accId },
+        data: { balance: bal.toFixed(2) },
+      });
+    }
+
+    // Step 5: Update supplier balance(s)
+    const oldDue = round2(purchase.due);
+    if (purchase.supplierId === newSupplier.id) {
+      const deltaDue = round2(sub(newDue, oldDue));
+      if (!deltaDue.isZero()) {
+        const nextSupBal = round2(add(purchase.supplier.balance, deltaDue));
+        await tx.supplier.update({
+          where: { id: purchase.supplierId },
+          data: { balance: nextSupBal.toFixed(2) },
+        });
+      }
+    } else {
+      if (!oldDue.isZero()) {
+        const nextOldBal = round2(sub(purchase.supplier.balance, oldDue));
+        await tx.supplier.update({
+          where: { id: purchase.supplierId },
+          data: { balance: nextOldBal.toFixed(2) },
+        });
+      }
+      if (!newDue.isZero()) {
+        const nextNewBal = round2(add(newSupplier.balance, newDue));
+        await tx.supplier.update({
+          where: { id: newSupplier.id },
+          data: { balance: nextNewBal.toFixed(2) },
+        });
+      }
+    }
+
+    // Step 6: Save PurchaseRevision snapshot
+    const oldDateYmd = formatInTimeZone(purchase.date, DHAKA_TZ, "yyyy-MM-dd");
+    const newDateYmd = input.date;
+    const oldLineSnaps: RevisionLineSnapshot[] = purchase.items.map((it) => ({
+      productId: it.productId,
+      productName: it.product.nameBn || it.product.name,
+      unitId: it.unitId,
+      unitNameBn: it.unit.nameBn,
+      qty: toDec(it.qty).toString(),
+      unitPrice: it.unitPrice.toFixed(2),
+      lineTotal: it.lineTotal.toFixed(2),
+    }));
+    const newLineSnaps: RevisionLineSnapshot[] = computed.lines.map((l) => {
+      const p = productMap.get(l.productId)!;
+      const pu = p.productUnits.find((u) => u.unitId === l.unitId)!;
+      return {
+        productId: l.productId,
+        productName: p.nameBn || p.name,
+        unitId: l.unitId,
+        unitNameBn: pu.unit.nameBn,
+        qty: l.qty.toString(),
+        unitPrice: l.unitPrice.toFixed(2),
+        lineTotal: l.lineTotal.toFixed(2),
+      };
+    });
+
+    const changes = buildRevisionChanges({
+      partyLabel: "সাপ্লায়ার",
+      oldPartyName: purchase.supplier.name,
+      newPartyName: newSupplier.name,
+      oldDateYmd,
+      newDateYmd,
+      oldTotal: purchase.total.toFixed(2),
+      newTotal: computed.total.toFixed(2),
+      oldDiscount: purchase.discount.toFixed(2),
+      newDiscount: computed.discount.toFixed(2),
+      oldTransport: purchase.transportCost.toFixed(2),
+      newTransport: computed.transportCost.toFixed(2),
+      oldPaid: purchase.paid.toFixed(2),
+      newPaid: newPaidTotal.toFixed(2),
+      oldLines: oldLineSnaps,
+      newLines: newLineSnaps,
+    });
+
+    const snapshot: RevisionSnapshotData = {
+      partyName: purchase.supplier.name,
+      dateYmd: oldDateYmd,
+      subtotal: purchase.subtotal.toFixed(2),
+      discount: purchase.discount.toFixed(2),
+      transportCost: purchase.transportCost.toFixed(2),
+      total: purchase.total.toFixed(2),
+      paid: purchase.paid.toFixed(2),
+      due: purchase.due.toFixed(2),
+      note: purchase.note,
+      payments: oldPaidTxns.map((t) => ({
+        accountName: t.account.name,
+        amount: t.amount.toFixed(2),
+      })),
+      lines: oldLineSnaps,
+      changes,
+    };
+
+    await tx.purchaseRevision.create({
+      data: {
+        purchaseId: purchase.id,
+        version: nextVersion,
+        reason: trimmedReason,
+        snapshot: snapshot as unknown as Prisma.InputJsonValue,
+        editedById: actorId,
+        editedAt: now,
+      },
+    });
+
+    // Step 7: Replace PurchaseItems & update Purchase header (same invoiceNo!)
+    await tx.purchaseItem.deleteMany({ where: { purchaseId: purchase.id } });
+    await tx.purchase.update({
+      where: { id: purchase.id },
+      data: {
+        supplierId: newSupplier.id,
+        supplierMemoNo: input.supplierMemoNo?.trim() || null,
+        date: purchaseDate,
+        accountId,
+        subtotal: computed.subtotal.toFixed(2),
+        discount: computed.discount.toFixed(2),
+        transportCost: computed.transportCost.toFixed(2),
+        total: computed.total.toFixed(2),
+        paid: newPaidTotal.toFixed(2),
+        due: newDue.toFixed(2),
+        note: input.note?.trim() || null,
+        items: {
+          create: computed.lines.map((l) => ({
+            productId: l.productId,
+            unitId: l.unitId,
+            qty: l.qty.toFixed(3),
+            factor: l.factor.toFixed(6),
+            qtyBase: l.qtyBase.toFixed(3),
+            unitPrice: l.unitPrice.toFixed(2),
+            lineTotal: l.lineTotal.toFixed(2),
+            costPerBase: l.costPerBase.toFixed(2),
+          })),
+        },
+      },
+    });
+
+    await writeAuditLog(tx, {
+      userId: actorId,
+      action: "PURCHASE_AMEND",
+      entity: "Purchase",
+      entityId: purchase.id,
+      before: {
+        invoiceNo: purchase.invoiceNo,
+        supplierId: purchase.supplierId,
+        total: purchase.total.toFixed(2),
+        paid: purchase.paid.toFixed(2),
+        due: purchase.due.toFixed(2),
+      },
+      after: {
+        version: nextVersion,
+        reason: trimmedReason,
+        supplierId: newSupplier.id,
+        total: computed.total.toFixed(2),
+        paid: newPaidTotal.toFixed(2),
+        due: newDue.toFixed(2),
+        changes,
+      },
+    });
+
+    return { id: purchase.id, invoiceNo: purchase.invoiceNo };
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Queries for list, detail, and form options
 // ---------------------------------------------------------------------------
@@ -926,6 +1473,8 @@ export interface PurchaseListItem {
   paid: string;
   due: string;
   status: DocStatus;
+  canEditPosted: boolean;
+  isRevised: boolean;
 }
 
 export interface ListPurchasesResult {
@@ -998,6 +1547,7 @@ export async function listPurchases(params: {
         due: true,
         status: true,
         supplier: { select: { name: true } },
+        _count: { select: { returns: true, revisions: true } },
       },
       orderBy: [{ date: "desc" }, { createdAt: "desc" }],
       skip: (page - 1) * pageSize,
@@ -1017,6 +1567,8 @@ export async function listPurchases(params: {
       paid: p.paid.toFixed(2),
       due: p.due.toFixed(2),
       status: p.status,
+      canEditPosted: p.status === "POSTED" && p._count.returns === 0,
+      isRevised: p._count.revisions > 0,
     })),
     totalCount,
     page,
@@ -1046,10 +1598,15 @@ export interface PurchaseDetailData {
   total: string;
   paid: string;
   due: string;
+  allocatedLater: string;
+  initialPaid: string;
   status: DocStatus;
   hasReturnableItems: boolean;
+  canEditPosted: boolean;
+  isRevised: boolean;
   note: string | null;
   createdByName: string;
+  revisions: RevisionHistoryEntry[];
   returns: Array<{
     id: string;
     date: string;
@@ -1091,6 +1648,16 @@ export async function getPurchaseDetail(
       supplier: true,
       account: { select: { id: true, name: true } },
       createdBy: { select: { name: true } },
+      paymentAllocations: {
+        where: { transaction: { status: "POSTED" } },
+        select: { id: true, amount: true },
+      },
+      revisions: {
+        include: {
+          editedBy: { select: { name: true } },
+        },
+        orderBy: { version: "desc" },
+      },
       items: {
         include: {
           product: {
@@ -1139,6 +1706,19 @@ export async function getPurchaseDetail(
       return toDec(item.qty).gt(returned);
     });
 
+  const allocatedLater = round2(
+    p.paymentAllocations.reduce((acc, a) => add(acc, a.amount), new Decimal(0)),
+  );
+  const initialPaid = Decimal.max(0, round2(sub(p.paid, allocatedLater)));
+  const revisions: RevisionHistoryEntry[] = p.revisions.map((r) => ({
+    id: r.id,
+    version: r.version,
+    reason: r.reason,
+    editedByName: r.editedBy.name,
+    editedAt: r.editedAt.toISOString(),
+    snapshot: r.snapshot as unknown as RevisionSnapshotData,
+  }));
+
   return {
     id: p.id,
     invoiceNo: p.invoiceNo,
@@ -1157,10 +1737,15 @@ export async function getPurchaseDetail(
     total: p.total.toFixed(2),
     paid: p.paid.toFixed(2),
     due: p.due.toFixed(2),
+    allocatedLater: allocatedLater.toFixed(2),
+    initialPaid: initialPaid.toFixed(2),
     status: p.status,
     hasReturnableItems,
+    canEditPosted: p.status === "POSTED" && p.returns.length === 0,
+    isRevised: revisions.length > 0,
     note: p.note,
     createdByName: p.createdBy.name,
+    revisions,
     returns: p.returns.map((ret) => ({
       id: ret.id,
       date: ret.date.toISOString(),
@@ -1200,6 +1785,8 @@ export interface PurchaseFormProductOption {
   barcode: string | null;
   name: string;
   nameBn: string | null;
+  brandName: string | null;
+  categoryName: string;
   baseUnitId: string;
   baseUnitNameBn: string;
   stockDisplay: string;
@@ -1253,6 +1840,8 @@ export async function getPurchaseFormOptions(): Promise<{
         nameBn: true,
         baseUnitId: true,
         stockQty: true,
+        brand: { select: { name: true } },
+        category: { select: { name: true } },
         baseUnit: { select: { id: true, nameBn: true, dimension: true } },
         productUnits: {
           select: {
@@ -1291,6 +1880,8 @@ export async function getPurchaseFormOptions(): Promise<{
       barcode: p.barcode,
       name: p.name,
       nameBn: p.nameBn,
+      brandName: p.brand?.name ?? null,
+      categoryName: p.category.name,
       baseUnitId: p.baseUnitId,
       baseUnitNameBn: p.baseUnit.nameBn,
       stockDisplay: formatStock(p.stockQty, p.productUnits, p.baseUnit),

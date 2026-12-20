@@ -5,13 +5,16 @@ import { requireRole } from "@/lib/auth-helpers";
 import {
   cancelPurchase,
   createPurchase,
+  editPostedPurchase,
   postDraftPurchase,
   updateDraftPurchase,
 } from "@/lib/services/purchase";
 import {
   cancelPurchaseSchema,
+  editPostedPurchaseSchema,
   purchaseInputSchema,
   type CancelPurchaseInput,
+  type EditPostedPurchaseInput,
   type PurchaseInput,
 } from "@/lib/validations/purchase";
 
@@ -91,6 +94,36 @@ export async function postDraftPurchaseAction(
   } catch (error) {
     return {
       error: error instanceof Error ? error.message : "ক্রয় পোস্ট করা যায়নি",
+    };
+  }
+}
+
+export async function editPostedPurchaseAction(
+  values: EditPostedPurchaseInput,
+): Promise<PurchaseActionResult> {
+  const actor = await requireRole("OWNER", "MANAGER");
+  const parsed = editPostedPurchaseSchema.safeParse(values);
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "সঠিক তথ্য দিন" };
+  }
+
+  try {
+    const result = await editPostedPurchase(parsed.data, actor.id);
+    revalidatePath("/purchases");
+    revalidatePath(`/purchases/${parsed.data.id}`);
+    revalidatePath("/products");
+    revalidatePath("/stock");
+    revalidatePath("/suppliers");
+    revalidatePath(`/suppliers/${parsed.data.supplierId}`);
+    revalidatePath("/accounts");
+    revalidatePath("/dues");
+    revalidatePath("/reports");
+    revalidatePath("/");
+    return { success: true, id: result.id, invoiceNo: result.invoiceNo };
+  } catch (error) {
+    return {
+      error:
+        error instanceof Error ? error.message : "ক্রয় সংশোধন করা যায়নি",
     };
   }
 }

@@ -1,5 +1,5 @@
 import Decimal from "decimal.js";
-import { formatInTimeZone } from "date-fns-tz";
+import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import type {
   AccountType,
   DocStatus,
@@ -18,7 +18,14 @@ import {
   toDec,
   type DecimalInput,
 } from "@/lib/money";
+import {
+  buildRevisionChanges,
+  type RevisionHistoryEntry,
+  type RevisionLineSnapshot,
+  type RevisionSnapshotData,
+} from "@/lib/revision-utils";
 import { writeAuditLog } from "@/lib/services/audit";
+import { smartSearchProducts } from "@/lib/services/product-search";
 import { computeNewWeightedAvg } from "@/lib/services/purchase";
 import {
   isSaleReturnAllowedForActor,
@@ -32,10 +39,64 @@ import {
 } from "@/lib/units-core";
 import type {
   CreateSaleInput,
+  EditPostedSaleInput,
   SalePaymentInput,
 } from "@/lib/validations/sale";
 
 export const SALES_PAGE_SIZE = 25;
+export const CASHIER_EDIT_WINDOW_MS = 30 * 60 * 1000;
+
+export function saleActivePaymentRefType(revisionCount: number): string {
+  return revisionCount <= 0 ? "SALE" : `SALE_AMEND_V${revisionCount}`;
+}
+
+export function isSaleEditAllowedForActor(
+  sale: {
+    status: DocStatus;
+    createdById: string;
+    createdAt: Date;
+    returnCount: number;
+    postedAllocationCount: number;
+  },
+  actor: { id: string; role: Role },
+  now: Date = new Date(),
+): { allowed: boolean; reason?: string } {
+  if (sale.status !== "POSTED") {
+    return { allowed: false, reason: "শুধুমাত্র পোস্টেড বিক্রয় এডিট করা যাবে" };
+  }
+  if (sale.returnCount > 0) {
+    return {
+      allowed: false,
+      reason: "এই বিক্রয়ে ফেরত এন্ট্রি আছে — আগে ফেরত বাতিল করুন",
+    };
+  }
+  if (actor.role === "OWNER" || actor.role === "MANAGER") {
+    return { allowed: true };
+  }
+  // CASHIER rules: own sale, within 30 minutes, before any payment allocation or return
+  if (sale.createdById !== actor.id) {
+    return {
+      allowed: false,
+      reason: "ক্যাশিয়ার শুধুমাত্র নিজের বিক্রয় এডিট করতে পারবেন",
+    };
+  }
+  if (sale.postedAllocationCount > 0) {
+    return {
+      allowed: false,
+      reason:
+        "এই বিক্রয়ে ইতিমধ্যে বাকি আদায় হয়েছে — ক্যাশিয়ার এডিট করতে পারবেন না",
+    };
+  }
+  const elapsedMs = now.getTime() - sale.createdAt.getTime();
+  if (elapsedMs > CASHIER_EDIT_WINDOW_MS) {
+    return {
+      allowed: false,
+      reason:
+        "বিক্রয়ের ৩০ মিনিট পার হয়ে গেছে — এখন শুধুমাত্র মালিক বা ম্যানেজার এডিট করতে পারবেন",
+    };
+  }
+  return { allowed: true };
+}
 
 export interface RawSaleLineForCalc {
   productId: string;
@@ -333,6 +394,7 @@ export interface CreatedSaleMemoData {
   due: string;
   tendered: string;
   change: string;
+  isRevised?: boolean;
   payments: Array<{ accountName: string; amount: string }>;
   items: Array<{
     productName: string;
@@ -668,6 +730,7 @@ export async function cancelSale(
       where: { id },
       include: {
         returns: { select: { id: true }, take: 1 },
+        revisions: { select: { id: true } },
         items: {
           include: {
             product: {
@@ -745,10 +808,11 @@ export async function cancelSale(
       });
     }
 
-    // Refund payment transactions OUT & decrement account balances
+    // Refund active payment transactions OUT & decrement account balances
+    const activeRefType = saleActivePaymentRefType(sale.revisions?.length ?? 0);
     const receivedTxns = await tx.transaction.findMany({
       where: {
-        refType: "SALE",
+        refType: activeRefType,
         refId: sale.id,
         direction: "IN",
         status: "POSTED",
@@ -825,6 +889,662 @@ export async function cancelSale(
   });
 }
 
+/**
+ * Amends a POSTED sale inside ONE prisma.$transaction:
+ * - Reverses old stock movements (restoring stock & avgCost with refType SALE_AMEND_REVERSAL)
+ * - Reverses old initial payment transactions (with refType SALE_AMEND_REVERSAL)
+ * - Validates allocated subsequent payments, walk-in due rules, and stock availability
+ * - Posts new items, stock movements (refType SALE_AMEND), payment transactions (refType SALE_AMEND_V{n})
+ * - Keeps the same invoiceNo and saves a SaleRevision snapshot + AuditLog
+ */
+export async function editPostedSale(
+  input: EditPostedSaleInput,
+  actor: { id: string; name: string; role: Role },
+  prismaClient: typeof db = db,
+): Promise<CreatedSaleMemoData> {
+  const trimmedReason = input.reason.trim();
+  if (trimmedReason.length < 2) {
+    throw new Error("সংশোধনের কারণ লিখুন");
+  }
+
+  const now = dhakaNow();
+
+  return prismaClient.$transaction(async (tx) => {
+    const sale = await tx.sale.findUnique({
+      where: { id: input.id },
+      include: {
+        customer: {
+          select: {
+            id: true,
+            name: true,
+            phone: true,
+            address: true,
+            balance: true,
+            isWalkIn: true,
+          },
+        },
+        createdBy: { select: { id: true, name: true } },
+        returns: { select: { id: true }, take: 1 },
+        revisions: { select: { id: true, version: true } },
+        paymentAllocations: {
+          where: { transaction: { status: "POSTED" } },
+          select: { id: true, amount: true },
+        },
+        items: {
+          include: {
+            product: {
+              select: {
+                id: true,
+                name: true,
+                nameBn: true,
+                stockQty: true,
+                avgCost: true,
+              },
+            },
+            unit: { select: { id: true, nameBn: true } },
+          },
+          orderBy: { createdAt: "asc" },
+        },
+      },
+    });
+
+    if (!sale) {
+      throw new Error("বিক্রয় পাওয়া যায়নি");
+    }
+
+    const postedAllocCount = sale.paymentAllocations.length;
+    const perm = isSaleEditAllowedForActor(
+      {
+        status: sale.status,
+        createdById: sale.createdById,
+        createdAt: sale.createdAt,
+        returnCount: sale.returns.length,
+        postedAllocationCount: postedAllocCount,
+      },
+      actor,
+      now,
+    );
+    if (!perm.allowed) {
+      throw new Error(perm.reason ?? "এই বিক্রয় এডিট করার অনুমতি নেই");
+    }
+
+    const allocatedLater = round2(
+      sale.paymentAllocations.reduce(
+        (acc, a) => add(acc, a.amount),
+        new Decimal(0),
+      ),
+    );
+
+    if (allocatedLater.gt(0) && input.customerId !== sale.customerId) {
+      throw new Error(
+        "এই বিক্রয়ে ইতিমধ্যে বাকি আদায় হয়েছে — কাস্টমার পরিবর্তন করা যাবে না",
+      );
+    }
+
+    const [setting, newCustomer] = await Promise.all([
+      tx.setting.findFirst({
+        select: { allowNegativeStock: true, cashierMaxDiscountPct: true },
+      }),
+      tx.customer.findUnique({
+        where: { id: input.customerId },
+        select: {
+          id: true,
+          name: true,
+          phone: true,
+          address: true,
+          isWalkIn: true,
+          isActive: true,
+          balance: true,
+        },
+      }),
+    ]);
+
+    if (!newCustomer || !newCustomer.isActive) {
+      throw new Error("নির্বাচিত কাস্টমার পাওয়া যায়নি বা নিষ্ক্রিয়");
+    }
+
+    const allowNegativeStock = Boolean(setting?.allowNegativeStock);
+    const cashierMaxDiscountPct = setting?.cashierMaxDiscountPct ?? "5.00";
+
+    // Merge duplicate productId + unitId lines
+    const mergedInputs = new Map<
+      string,
+      {
+        productId: string;
+        unitId: string;
+        qty: Decimal;
+        unitPrice: Decimal;
+        discount: Decimal;
+      }
+    >();
+    for (const item of input.items) {
+      const key = `${item.productId}::${item.unitId}`;
+      const existing = mergedInputs.get(key);
+      if (existing) {
+        existing.qty = add(existing.qty, item.qty);
+        existing.unitPrice = round2(item.unitPrice);
+        existing.discount = add(existing.discount, item.discount || 0);
+      } else {
+        mergedInputs.set(key, {
+          productId: item.productId,
+          unitId: item.unitId,
+          qty: toDec(item.qty),
+          unitPrice: round2(item.unitPrice),
+          discount: round2(item.discount || 0),
+        });
+      }
+    }
+    const normalizedItems = Array.from(mergedInputs.values());
+
+    // Fetch all products involved in new lines (and old lines)
+    const allProductIds = Array.from(
+      new Set([
+        ...sale.items.map((i) => i.productId),
+        ...normalizedItems.map((i) => i.productId),
+      ]),
+    );
+    const products = await tx.product.findMany({
+      where: { id: { in: allProductIds } },
+      include: {
+        baseUnit: { select: { id: true, nameBn: true, dimension: true } },
+        productUnits: {
+          include: {
+            unit: {
+              select: {
+                id: true,
+                name: true,
+                nameBn: true,
+                dimension: true,
+                allowFraction: true,
+              },
+            },
+          },
+        },
+      },
+    });
+    const productMap = new Map(products.map((p) => [p.id, p]));
+
+    for (const item of normalizedItems) {
+      const p = productMap.get(item.productId);
+      if (!p || !p.isActive) {
+        throw new Error("নির্বাচিত প্রোডাক্ট পাওয়া যায়নি বা নিষ্ক্রিয়");
+      }
+      const pu = p.productUnits.find((u) => u.unitId === item.unitId);
+      if (!pu) {
+        throw new Error(
+          `"${p.nameBn || p.name}" প্রোডাক্টে এই ইউনিট কনফিগার করা নেই`,
+        );
+      }
+    }
+
+    // Fetch accounts for new payments
+    const accountIds = Array.from(
+      new Set(input.payments.map((p) => p.accountId)),
+    );
+    const accounts =
+      accountIds.length > 0
+        ? await tx.account.findMany({
+            where: { id: { in: accountIds }, isActive: true },
+            select: {
+              id: true,
+              name: true,
+              type: true,
+              balance: true,
+              isActive: true,
+            },
+          })
+        : [];
+    const accountMap = new Map(accounts.map((a) => [a.id, a]));
+
+    // Determine revision version & active old payment transactions
+    const prevRevCount = sale.revisions.length;
+    const nextVersion = prevRevCount + 1;
+    const prevActiveRefType = saleActivePaymentRefType(prevRevCount);
+    const nextActiveRefType = saleActivePaymentRefType(nextVersion);
+
+    const oldPaymentTxns = await tx.transaction.findMany({
+      where: {
+        refType: prevActiveRefType,
+        refId: sale.id,
+        direction: "IN",
+        status: "POSTED",
+      },
+      include: { account: { select: { id: true, name: true, balance: true } } },
+      orderBy: { createdAt: "asc" },
+    });
+
+    // Step 1: Reverse old stock in memory & DB with refType SALE_AMEND_REVERSAL
+    const runningByProduct = new Map<
+      string,
+      { stock: Decimal; avgCost: Decimal }
+    >();
+    for (const p of products) {
+      runningByProduct.set(p.id, {
+        stock: toDec(p.stockQty),
+        avgCost: toDec(p.avgCost),
+      });
+    }
+
+    for (const oldItem of sale.items) {
+      const cur = runningByProduct.get(oldItem.productId)!;
+      const qtyBase = toDec(oldItem.qtyBase).toDecimalPlaces(
+        3,
+        Decimal.ROUND_HALF_UP,
+      );
+      const costPerBase = round2(oldItem.costPerBase);
+
+      const { newStock, newAvg } = computeNewWeightedAvg(
+        cur.stock,
+        cur.avgCost,
+        qtyBase,
+        costPerBase,
+      );
+      runningByProduct.set(oldItem.productId, {
+        stock: newStock,
+        avgCost: newAvg,
+      });
+
+      await tx.stockMovement.create({
+        data: {
+          productId: oldItem.productId,
+          date: now,
+          type: "ADJUSTMENT",
+          qtyBase: qtyBase.toFixed(3),
+          costPerBase: costPerBase.toFixed(2),
+          balanceAfter: newStock.toFixed(3),
+          refType: "SALE_AMEND_REVERSAL",
+          refId: sale.id,
+          note: `বিক্রয় সংশোধন #${nextVersion} রিভার্স (${sale.invoiceNo}): ${trimmedReason}`,
+          createdById: actor.id,
+        },
+      });
+    }
+
+    // Step 2: Compute new lines using post-reversal avgCost
+    const rawLines: RawSaleLineForCalc[] = normalizedItems.map((item) => {
+      const p = productMap.get(item.productId)!;
+      const pu = p.productUnits.find((u) => u.unitId === item.unitId)!;
+      const basePu = p.productUnits.find((u) => u.unitId === p.baseUnitId);
+      const setSalePrice = computeSetUnitSalePrice(
+        pu.salePrice,
+        basePu?.salePrice,
+        pu.factor,
+      );
+      const cur = runningByProduct.get(item.productId)!;
+      return {
+        productId: item.productId,
+        unitId: item.unitId,
+        qty: item.qty,
+        factor: pu.factor,
+        unitPrice: item.unitPrice,
+        lineDiscount: item.discount,
+        avgCost: cur.avgCost,
+        unit: pu.unit,
+        setSalePrice,
+      };
+    });
+
+    const computed = computeSaleLines({
+      items: rawLines,
+      invoiceDiscount: input.discount || 0,
+      actorRole: actor.role,
+      cashierMaxDiscountPct,
+    });
+
+    // Check against already-received due payments (allocatedLater)
+    if (computed.total.lt(allocatedLater)) {
+      throw new Error(
+        `এই বিক্রয়ে ইতিমধ্যে ৳${allocatedLater.toFixed(2)} বাকি আদায় হয়েছে; নতুন মোট বিল তার চেয়ে কম হতে পারবে না`,
+      );
+    }
+
+    // Max payable at-sale so paidTotal = initialPaid + allocatedLater <= computed.total
+    const maxAtSaleReceivable = round2(sub(computed.total, allocatedLater));
+    const paymentAlloc = allocatePaymentTransactions({
+      total: maxAtSaleReceivable,
+      payments: input.payments,
+      accountsMap: accountMap,
+    });
+
+    const newPaidTotal = round2(add(paymentAlloc.paid, allocatedLater));
+    const newDue = round2(sub(computed.total, newPaidTotal));
+
+    if (newDue.lt(0)) {
+      throw new Error(
+        "মোট পরিশোধ (আগের বাকি আদায়সহ) নতুন বিলের চেয়ে বেশি হতে পারবে না",
+      );
+    }
+    if (newCustomer.isWalkIn && newDue.gt(0)) {
+      throw new Error("সাধারণ ক্রেতার জন্য বাকি বিক্রয় অনুমোদিত নয়");
+    }
+
+    // Step 3: Validate stock availability for new lines against post-reversal stock
+    if (!allowNegativeStock) {
+      const neededByProduct = new Map<string, Decimal>();
+      for (const line of computed.lines) {
+        neededByProduct.set(
+          line.productId,
+          add(neededByProduct.get(line.productId) ?? 0, line.qtyBase),
+        );
+      }
+      for (const [productId, needed] of neededByProduct.entries()) {
+        const p = productMap.get(productId)!;
+        const available = runningByProduct.get(productId)!.stock;
+        if (needed.gt(available)) {
+          const availableText = formatStock(
+            available,
+            p.productUnits,
+            p.baseUnit,
+          );
+          const label = p.nameBn || p.name;
+          throw new Error(
+            `"${label}" এর পর্যাপ্ত স্টক নেই (বর্তমান স্টক: ${availableText})`,
+          );
+        }
+      }
+    }
+
+    // Step 4: Apply new stock deductions (refType SALE_AMEND) & persist updated stockQty/avgCost
+    const saleDate = input.date
+      ? fromZonedTime(`${input.date}T12:00:00.000`, DHAKA_TZ)
+      : sale.date;
+
+    for (const line of computed.lines) {
+      const cur = runningByProduct.get(line.productId)!;
+      const nextStock = sub(cur.stock, line.qtyBase).toDecimalPlaces(
+        3,
+        Decimal.ROUND_HALF_UP,
+      );
+      runningByProduct.set(line.productId, {
+        stock: nextStock,
+        avgCost: cur.avgCost,
+      });
+
+      await tx.stockMovement.create({
+        data: {
+          productId: line.productId,
+          date: saleDate,
+          type: "SALE",
+          qtyBase: line.qtyBase.negated().toFixed(3),
+          costPerBase: line.costPerBase.toFixed(2),
+          balanceAfter: nextStock.toFixed(3),
+          refType: "SALE_AMEND",
+          refId: sale.id,
+          note: `বিক্রয় সংশোধন #${nextVersion} (${sale.invoiceNo}): ${trimmedReason}`,
+          createdById: actor.id,
+        },
+      });
+    }
+
+    for (const [productId, state] of runningByProduct.entries()) {
+      await tx.product.update({
+        where: { id: productId },
+        data: {
+          stockQty: state.stock.toFixed(3),
+          avgCost: state.avgCost.toFixed(2),
+        },
+      });
+    }
+
+    // Step 5: Reverse old at-sale payment transactions & post new ones
+    const accountRunningBal = new Map<string, Decimal>();
+    for (const oldTxn of oldPaymentTxns) {
+      if (!accountRunningBal.has(oldTxn.accountId)) {
+        accountRunningBal.set(oldTxn.accountId, round2(oldTxn.account.balance));
+      }
+    }
+    for (const acc of accounts) {
+      if (!accountRunningBal.has(acc.id)) {
+        accountRunningBal.set(acc.id, round2(acc.balance));
+      }
+    }
+
+    for (const oldTxn of oldPaymentTxns) {
+      const amt = round2(oldTxn.amount);
+      const nextBal = round2(sub(accountRunningBal.get(oldTxn.accountId)!, amt));
+      accountRunningBal.set(oldTxn.accountId, nextBal);
+
+      await tx.transaction.create({
+        data: {
+          accountId: oldTxn.accountId,
+          date: now,
+          direction: "OUT",
+          amount: amt.toFixed(2),
+          category: "REFUND",
+          status: "POSTED",
+          refType: "SALE_AMEND_REVERSAL",
+          refId: sale.id,
+          partyType: "CUSTOMER",
+          partyId: sale.customerId,
+          note: `বিক্রয় সংশোধন #${nextVersion} রিভার্স (${sale.invoiceNo}): ${trimmedReason}`,
+          createdById: actor.id,
+        },
+      });
+    }
+
+    for (const pay of paymentAlloc.recorded) {
+      const nextBal = round2(
+        add(accountRunningBal.get(pay.accountId)!, pay.recordedAmount),
+      );
+      accountRunningBal.set(pay.accountId, nextBal);
+
+      await tx.transaction.create({
+        data: {
+          accountId: pay.accountId,
+          date: saleDate,
+          direction: "IN",
+          amount: pay.recordedAmount.toFixed(2),
+          category: "SALE",
+          status: "POSTED",
+          refType: nextActiveRefType,
+          refId: sale.id,
+          partyType: "CUSTOMER",
+          partyId: newCustomer.id,
+          note: `বিক্রয় সংশোধন #${nextVersion} (${sale.invoiceNo})`,
+          createdById: actor.id,
+        },
+      });
+    }
+
+    for (const [accId, bal] of accountRunningBal.entries()) {
+      await tx.account.update({
+        where: { id: accId },
+        data: { balance: bal.toFixed(2) },
+      });
+    }
+
+    // Step 6: Update customer due balance(s)
+    const oldDue = round2(sale.due);
+    if (sale.customerId === newCustomer.id) {
+      const deltaDue = round2(sub(newDue, oldDue));
+      if (!deltaDue.isZero()) {
+        const nextCustBal = round2(add(sale.customer.balance, deltaDue));
+        await tx.customer.update({
+          where: { id: sale.customerId },
+          data: { balance: nextCustBal.toFixed(2) },
+        });
+      }
+    } else {
+      if (!oldDue.isZero()) {
+        const nextOldBal = round2(sub(sale.customer.balance, oldDue));
+        await tx.customer.update({
+          where: { id: sale.customerId },
+          data: { balance: nextOldBal.toFixed(2) },
+        });
+      }
+      if (!newDue.isZero()) {
+        const nextNewBal = round2(add(newCustomer.balance, newDue));
+        await tx.customer.update({
+          where: { id: newCustomer.id },
+          data: { balance: nextNewBal.toFixed(2) },
+        });
+      }
+    }
+
+    // Step 7: Snapshot old state & save SaleRevision
+    const oldDateYmd = formatInTimeZone(sale.date, DHAKA_TZ, "yyyy-MM-dd");
+    const newDateYmd = formatInTimeZone(saleDate, DHAKA_TZ, "yyyy-MM-dd");
+    const oldLineSnaps: RevisionLineSnapshot[] = sale.items.map((it) => ({
+      productId: it.productId,
+      productName: it.product.nameBn || it.product.name,
+      unitId: it.unitId,
+      unitNameBn: it.unit.nameBn,
+      qty: toDec(it.qty).toString(),
+      unitPrice: it.unitPrice.toFixed(2),
+      discount: it.discount.toFixed(2),
+      lineTotal: it.lineTotal.toFixed(2),
+    }));
+    const newLineSnaps: RevisionLineSnapshot[] = computed.lines.map((l) => {
+      const p = productMap.get(l.productId)!;
+      const pu = p.productUnits.find((u) => u.unitId === l.unitId)!;
+      return {
+        productId: l.productId,
+        productName: p.nameBn || p.name,
+        unitId: l.unitId,
+        unitNameBn: pu.unit.nameBn,
+        qty: l.qty.toString(),
+        unitPrice: l.unitPrice.toFixed(2),
+        discount: l.discount.toFixed(2),
+        lineTotal: l.lineTotal.toFixed(2),
+      };
+    });
+
+    const changes = buildRevisionChanges({
+      partyLabel: "কাস্টমার",
+      oldPartyName: sale.customer.name,
+      newPartyName: newCustomer.name,
+      oldDateYmd,
+      newDateYmd,
+      oldTotal: sale.total.toFixed(2),
+      newTotal: computed.total.toFixed(2),
+      oldDiscount: sale.discount.toFixed(2),
+      newDiscount: computed.discount.toFixed(2),
+      oldPaid: sale.paid.toFixed(2),
+      newPaid: newPaidTotal.toFixed(2),
+      oldLines: oldLineSnaps,
+      newLines: newLineSnaps,
+    });
+
+    const snapshot: RevisionSnapshotData = {
+      partyName: sale.customer.name,
+      dateYmd: oldDateYmd,
+      subtotal: sale.subtotal.toFixed(2),
+      discount: sale.discount.toFixed(2),
+      total: sale.total.toFixed(2),
+      paid: sale.paid.toFixed(2),
+      due: sale.due.toFixed(2),
+      note: sale.note,
+      payments: oldPaymentTxns.map((t) => ({
+        accountName: t.account.name,
+        amount: t.amount.toFixed(2),
+      })),
+      lines: oldLineSnaps,
+      changes,
+    };
+
+    await tx.saleRevision.create({
+      data: {
+        saleId: sale.id,
+        version: nextVersion,
+        reason: trimmedReason,
+        snapshot: snapshot as unknown as Prisma.InputJsonValue,
+        editedById: actor.id,
+        editedAt: now,
+      },
+    });
+
+    // Step 8: Replace SaleItems and update Sale header (same invoiceNo!)
+    await tx.saleItem.deleteMany({ where: { saleId: sale.id } });
+    await tx.sale.update({
+      where: { id: sale.id },
+      data: {
+        customerId: newCustomer.id,
+        date: saleDate,
+        subtotal: computed.subtotal.toFixed(2),
+        discount: computed.discount.toFixed(2),
+        total: computed.total.toFixed(2),
+        paid: newPaidTotal.toFixed(2),
+        due: newDue.toFixed(2),
+        costTotal: computed.costTotal.toFixed(2),
+        grossProfit: computed.grossProfit.toFixed(2),
+        note: input.note?.trim() || null,
+        items: {
+          create: computed.lines.map((l) => ({
+            productId: l.productId,
+            unitId: l.unitId,
+            qty: l.qty.toFixed(3),
+            factor: l.factor.toFixed(6),
+            qtyBase: l.qtyBase.toFixed(3),
+            unitPrice: l.unitPrice.toFixed(2),
+            discount: l.discount.toFixed(2),
+            lineTotal: l.lineTotal.toFixed(2),
+            costPerBase: l.costPerBase.toFixed(2),
+            costTotal: l.costTotal.toFixed(2),
+          })),
+        },
+      },
+    });
+
+    await writeAuditLog(tx, {
+      userId: actor.id,
+      action: "SALE_AMEND",
+      entity: "Sale",
+      entityId: sale.id,
+      before: {
+        invoiceNo: sale.invoiceNo,
+        customerId: sale.customerId,
+        total: sale.total.toFixed(2),
+        paid: sale.paid.toFixed(2),
+        due: sale.due.toFixed(2),
+      },
+      after: {
+        version: nextVersion,
+        reason: trimmedReason,
+        customerId: newCustomer.id,
+        total: computed.total.toFixed(2),
+        paid: newPaidTotal.toFixed(2),
+        due: newDue.toFixed(2),
+        changes,
+      },
+    });
+
+    return {
+      id: sale.id,
+      invoiceNo: sale.invoiceNo,
+      date: saleDate.toISOString(),
+      customerName: newCustomer.name,
+      customerPhone: newCustomer.phone,
+      customerAddress: newCustomer.address,
+      cashierName: sale.createdBy.name,
+      subtotal: computed.subtotal.toFixed(2),
+      discount: computed.discount.toFixed(2),
+      total: computed.total.toFixed(2),
+      paid: newPaidTotal.toFixed(2),
+      due: newDue.toFixed(2),
+      tendered: paymentAlloc.tendered.toFixed(2),
+      change: paymentAlloc.change.toFixed(2),
+      isRevised: true,
+      payments: paymentAlloc.recorded.map((p) => ({
+        accountName: p.accountName,
+        amount: p.recordedAmount.toFixed(2),
+      })),
+      items: computed.lines.map((l) => {
+        const product = productMap.get(l.productId)!;
+        const pu = product.productUnits.find((u) => u.unitId === l.unitId)!;
+        return {
+          productName: product.name,
+          productNameBn: product.nameBn,
+          unitNameBn: pu.unit.nameBn,
+          qty: l.qty.toString(),
+          unitPrice: l.unitPrice.toFixed(2),
+          discount: l.discount.toFixed(2),
+          lineTotal: l.lineTotal.toFixed(2),
+        };
+      }),
+    };
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Queries for POS, Sales List, and Sale Detail
 // ---------------------------------------------------------------------------
@@ -835,6 +1555,8 @@ export interface PosProductOption {
   barcode: string | null;
   name: string;
   nameBn: string | null;
+  brandName: string | null;
+  categoryName: string;
   baseUnitId: string;
   baseUnitNameBn: string;
   stockQty: string;
@@ -878,6 +1600,8 @@ const POS_PRODUCT_SELECT = {
   baseUnitId: true,
   stockQty: true,
   minStock: true,
+  brand: { select: { name: true } },
+  category: { select: { name: true } },
   baseUnit: { select: { id: true, nameBn: true, dimension: true } },
   productUnits: {
     select: {
@@ -945,6 +1669,8 @@ function mapPosProducts(
       barcode: p.barcode,
       name: p.name,
       nameBn: p.nameBn,
+      brandName: p.brand?.name ?? null,
+      categoryName: p.category.name,
       baseUnitId: p.baseUnitId,
       baseUnitNameBn: p.baseUnit.nameBn,
       stockQty: stockDec.toString(),
@@ -962,50 +1688,25 @@ export async function searchPosProducts(
   query: string,
   limit = 20,
 ): Promise<PosProductOption[]> {
-  const q = query.trim();
-  if (!q) return [];
+  return smartSearchProducts(query, {
+    mode: "pos",
+    activeOnly: true,
+    limit,
+  });
+}
 
-  const cappedLimit = Math.min(Math.max(1, limit), 20);
+export async function getPosProductsByIds(
+  ids: string[],
+): Promise<PosProductOption[]> {
+  if (ids.length === 0) return [];
   const [rows, setting] = await Promise.all([
     db.product.findMany({
-      where: {
-        isActive: true,
-        OR: [
-          { barcode: { equals: q, mode: "insensitive" } },
-          { sku: { equals: q, mode: "insensitive" } },
-          { name: { contains: q, mode: "insensitive" } },
-          { nameBn: { contains: q, mode: "insensitive" } },
-          { sku: { contains: q, mode: "insensitive" } },
-          { barcode: { contains: q, mode: "insensitive" } },
-        ],
-      },
+      where: { id: { in: ids } },
       select: POS_PRODUCT_SELECT,
-      orderBy: { name: "asc" },
-      take: cappedLimit,
     }),
-    db.setting.findFirst({
-      select: { defaultSaleUnitMode: true },
-    }),
+    db.setting.findFirst({ select: { defaultSaleUnitMode: true } }),
   ]);
-
-  const useBaseAsDefaultSale = setting?.defaultSaleUnitMode === "BASE_UNIT";
-  const mapped = mapPosProducts(rows, useBaseAsDefaultSale);
-
-  // Bubble exact barcode / SKU matches to the top for instant scanner hits
-  const qLower = q.toLowerCase();
-  mapped.sort((a, b) => {
-    const aExact =
-      a.barcode?.toLowerCase() === qLower || a.sku.toLowerCase() === qLower
-        ? 0
-        : 1;
-    const bExact =
-      b.barcode?.toLowerCase() === qLower || b.sku.toLowerCase() === qLower
-        ? 0
-        : 1;
-    return aExact - bExact;
-  });
-
-  return mapped;
+  return mapPosProducts(rows, setting?.defaultSaleUnitMode === "BASE_UNIT");
 }
 
 export async function getPosOptions(): Promise<{
@@ -1119,6 +1820,8 @@ export interface SaleListItem {
   grossProfit: string | null;
   status: DocStatus;
   returnStatus: SaleReturnStatus;
+  canEdit: boolean;
+  isRevised: boolean;
 }
 
 export interface ListSalesResult {
@@ -1193,6 +1896,8 @@ export async function listSales(
         id: true,
         invoiceNo: true,
         date: true,
+        createdAt: true,
+        createdById: true,
         customerId: true,
         total: true,
         paid: true,
@@ -1207,12 +1912,19 @@ export async function listSales(
             items: { select: { qtyBase: true } },
           },
         },
+        paymentAllocations: {
+          where: { transaction: { status: "POSTED" } },
+          select: { id: true },
+        },
+        _count: { select: { revisions: true } },
       },
       orderBy: [{ date: "desc" }, { createdAt: "desc" }],
       skip: (page - 1) * pageSize,
       take: pageSize,
     }),
   ]);
+
+  const now = new Date();
 
   return {
     items: rows.map((s) => {
@@ -1233,6 +1945,18 @@ export async function listSales(
             : "PARTIAL";
       }
 
+      const editPerm = isSaleEditAllowedForActor(
+        {
+          status: s.status,
+          createdById: s.createdById,
+          createdAt: s.createdAt,
+          returnCount: s.returns.length,
+          postedAllocationCount: s.paymentAllocations.length,
+        },
+        actor,
+        now,
+      );
+
       return {
         id: s.id,
         invoiceNo: s.invoiceNo,
@@ -1246,6 +1970,8 @@ export async function listSales(
         grossProfit: isCashier ? null : s.grossProfit.toFixed(2),
         status: s.status,
         returnStatus,
+        canEdit: editPerm.allowed,
+        isRevised: s._count.revisions > 0,
       };
     }),
     totalCount,
@@ -1265,6 +1991,7 @@ export interface SaleDetailData {
   id: string;
   invoiceNo: string;
   date: string;
+  dateYmd: string;
   customerId: string;
   customerName: string;
   customerPhone: string | null;
@@ -1276,13 +2003,18 @@ export interface SaleDetailData {
   total: string;
   paid: string;
   due: string;
+  allocatedLater: string;
   costTotal: string | null;
   grossProfit: string | null;
   status: DocStatus;
   returnStatus: SaleReturnStatus;
   canReturn: boolean;
+  canEdit: boolean;
+  editBlockedReason: string | null;
+  isRevised: boolean;
   note: string | null;
-  payments: Array<{ accountName: string; amount: string }>;
+  payments: Array<{ accountId: string; accountName: string; amount: string }>;
+  revisions: RevisionHistoryEntry[];
   returns: SaleReturnSlipData[];
   items: Array<{
     id: string;
@@ -1291,6 +2023,7 @@ export interface SaleDetailData {
     productNameBn: string | null;
     productSku: string;
     baseUnitNameBn: string;
+    unitId: string;
     unitNameBn: string;
     qty: string;
     qtyBase: string;
@@ -1311,6 +2044,16 @@ export async function getSaleDetail(
     include: {
       customer: true,
       createdBy: { select: { id: true, name: true } },
+      paymentAllocations: {
+        where: { transaction: { status: "POSTED" } },
+        select: { id: true, amount: true },
+      },
+      revisions: {
+        include: {
+          editedBy: { select: { name: true } },
+        },
+        orderBy: { version: "desc" },
+      },
       items: {
         include: {
           product: {
@@ -1355,10 +2098,11 @@ export async function getSaleDetail(
   }
 
   const returnIds = sale.returns.map((r) => r.id);
+  const activePayRefType = saleActivePaymentRefType(sale.revisions.length);
   const [paymentTxns, refundTxns] = await Promise.all([
     db.transaction.findMany({
       where: {
-        refType: "SALE",
+        refType: activePayRefType,
         refId: sale.id,
         direction: "IN",
         status: "POSTED",
@@ -1412,6 +2156,33 @@ export async function getSaleDetail(
   const canReturn =
     hasReturnableQty && isSaleReturnAllowedForActor(sale, actor).allowed;
 
+  const editPerm = isSaleEditAllowedForActor(
+    {
+      status: sale.status,
+      createdById: sale.createdById,
+      createdAt: sale.createdAt,
+      returnCount: sale.returns.length,
+      postedAllocationCount: sale.paymentAllocations.length,
+    },
+    actor,
+  );
+
+  const allocatedLater = round2(
+    sale.paymentAllocations.reduce(
+      (acc, a) => add(acc, a.amount),
+      new Decimal(0),
+    ),
+  );
+
+  const revisions: RevisionHistoryEntry[] = sale.revisions.map((r) => ({
+    id: r.id,
+    version: r.version,
+    reason: r.reason,
+    editedByName: r.editedBy.name,
+    editedAt: r.editedAt.toISOString(),
+    snapshot: r.snapshot as unknown as RevisionSnapshotData,
+  }));
+
   const returnSlips: SaleReturnSlipData[] = sale.returns.map((ret) => {
     const accName = refundAccountByReturnId.get(ret.id) ?? null;
     const isCash = Boolean(accName) || Boolean(ret.note?.startsWith("নগদ ফেরত"));
@@ -1443,6 +2214,7 @@ export async function getSaleDetail(
     id: sale.id,
     invoiceNo: sale.invoiceNo,
     date: sale.date.toISOString(),
+    dateYmd: formatInTimeZone(sale.date, DHAKA_TZ, "yyyy-MM-dd"),
     customerId: sale.customerId,
     customerName: sale.customer.name,
     customerPhone: sale.customer.phone,
@@ -1454,16 +2226,22 @@ export async function getSaleDetail(
     total: sale.total.toFixed(2),
     paid: sale.paid.toFixed(2),
     due: sale.due.toFixed(2),
+    allocatedLater: allocatedLater.toFixed(2),
     costTotal: isCashier ? null : sale.costTotal.toFixed(2),
     grossProfit: isCashier ? null : sale.grossProfit.toFixed(2),
     status: sale.status,
     returnStatus,
     canReturn,
+    canEdit: editPerm.allowed,
+    editBlockedReason: editPerm.allowed ? null : (editPerm.reason ?? null),
+    isRevised: revisions.length > 0,
     note: sale.note,
     payments: paymentTxns.map((t) => ({
+      accountId: t.accountId,
       accountName: t.account.name,
       amount: t.amount.toFixed(2),
     })),
+    revisions,
     returns: returnSlips,
     items: sale.items.map((item) => ({
       id: item.id,
@@ -1472,6 +2250,7 @@ export async function getSaleDetail(
       productNameBn: item.product.nameBn,
       productSku: item.product.sku,
       baseUnitNameBn: item.product.baseUnit.nameBn,
+      unitId: item.unitId,
       unitNameBn: item.unit.nameBn,
       qty: toDec(item.qty).toString(),
       qtyBase: toDec(item.qtyBase).toString(),

@@ -13,6 +13,7 @@ import {
   Calendar,
   Eye,
   Loader2,
+  Pencil,
   Printer,
   Search,
   ShoppingCart,
@@ -190,12 +191,19 @@ export function SalesTable({
         id: "invoiceNo",
         header: "ইনভয়েস নং",
         cell: ({ row }) => (
-          <Link
-            href={`/sales/${row.original.id}`}
-            className="tabular-nums text-xs font-medium hover:underline sm:text-sm"
-          >
-            {row.original.invoiceNo}
-          </Link>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Link
+              href={`/sales/${row.original.id}`}
+              className="tabular-nums text-xs font-medium hover:underline sm:text-sm"
+            >
+              {row.original.invoiceNo}
+            </Link>
+            {row.original.isRevised && (
+              <Badge variant="outline" className="h-4 px-1 text-[10px]">
+                সংশোধিত
+              </Badge>
+            )}
+          </div>
         ),
       },
       {
@@ -339,6 +347,16 @@ export function SalesTable({
               >
                 <Eye className="size-3.5" />
               </LinkButton>
+              {s.canEdit && (
+                <LinkButton
+                  variant="outline"
+                  size="sm"
+                  href={`/sales/${s.id}/edit`}
+                  title="এডিট"
+                >
+                  <Pencil className="size-3.5" />
+                </LinkButton>
+              )}
               <LinkButton
                 variant="outline"
                 size="sm"

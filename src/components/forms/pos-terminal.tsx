@@ -18,7 +18,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
-import { createSaleAction } from "@/actions/sale";
+import { createSaleAction, editPostedSaleAction } from "@/actions/sale";
 import { PartyPaymentDialog } from "@/components/forms/party-payment-dialog";
 import { QuickCustomer } from "@/components/forms/quick-customer";
 import { SaleMemo, type MemoPrintMode } from "@/components/print/sale-memo";
@@ -33,8 +33,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { HighlightedText } from "@/components/ui/highlighted-text";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { LinkButton } from "@/components/ui/link-button";
 import {
   Popover,
   PopoverContent,
@@ -58,11 +60,13 @@ import {
   toDec,
 } from "@/lib/money";
 import { capPaymentRowsToTotal } from "@/lib/paid-sync";
+import { rankProductMatches } from "@/lib/search-utils";
 import type {
   CreatedSaleMemoData,
   PosAccountOption,
   PosCustomerOption,
   PosProductOption,
+  SaleDetailData,
 } from "@/lib/services/sale";
 import type { ShopInfo } from "@/lib/services/setting";
 import { toBase, validateQty } from "@/lib/units-core";
@@ -102,6 +106,7 @@ interface PosTerminalProps {
   allowNegativeStock: boolean;
   cashierMaxDiscountPct?: string;
   shop: ShopInfo;
+  editSale?: SaleDetailData;
 }
 
 function safeDec(val: string): Decimal {
@@ -123,9 +128,11 @@ export function PosTerminal({
   allowNegativeStock,
   cashierMaxDiscountPct = "5.00",
   shop,
+  editSale,
 }: PosTerminalProps) {
   const router = useRouter();
   const isCashier = userRole === "CASHIER";
+  const isEditMode = Boolean(editSale);
   const [isPending, startTransition] = useTransition();
 
   const walkInCustomer = useMemo(
@@ -139,22 +146,65 @@ export function PosTerminal({
 
   const [customers, setCustomers] =
     useState<PosCustomerOption[]>(initialCustomers);
-  const [customerId, setCustomerId] = useState(walkInCustomer?.id ?? "");
+  const [customerId, setCustomerId] = useState(
+    editSale?.customerId ?? walkInCustomer?.id ?? "",
+  );
+  const [saleDateYmd, setSaleDateYmd] = useState(editSale?.dateYmd ?? "");
+  const [editReason, setEditReason] = useState("");
   const [customerOpen, setCustomerOpen] = useState(false);
   const [customerQuery, setCustomerQuery] = useState("");
   const [duePaymentOpen, setDuePaymentOpen] = useState(false);
 
-  const [cart, setCart] = useState<CartLine[]>([]);
-  const [invoiceDiscount, setInvoiceDiscount] = useState("");
-  const [payments, setPayments] = useState<PaymentRow[]>(() =>
-    defaultCashAccount
-      ? [{ key: "pay-0", accountId: defaultCashAccount.id, amount: "" }]
+  const [cart, setCart] = useState<CartLine[]>(() =>
+    editSale
+      ? editSale.items.map((it, idx) => ({
+          key: `edit-${idx}-${it.productId}-${it.unitId}`,
+          productId: it.productId,
+          unitId: it.unitId,
+          qty: it.qty,
+          unitPrice: it.unitPrice,
+          discount: toDec(it.discount).gt(0) ? it.discount : "",
+        }))
       : [],
   );
-  const [paidEdited, setPaidEdited] = useState(false);
+  const [invoiceDiscount, setInvoiceDiscount] = useState(
+    editSale && toDec(editSale.discount).gt(0) ? editSale.discount : "",
+  );
+  const [payments, setPayments] = useState<PaymentRow[]>(() => {
+    if (editSale) {
+      if (editSale.payments.length > 0) {
+        return editSale.payments.map((p, idx) => ({
+          key: `edit-pay-${idx}`,
+          accountId: p.accountId,
+          amount: p.amount,
+        }));
+      }
+      return defaultCashAccount
+        ? [{ key: "pay-0", accountId: defaultCashAccount.id, amount: "" }]
+        : [];
+    }
+    return defaultCashAccount
+      ? [{ key: "pay-0", accountId: defaultCashAccount.id, amount: "" }]
+      : [];
+  });
+  const [paidEdited, setPaidEdited] = useState(Boolean(editSale));
   const [cappedNote, setCappedNote] = useState<string | null>(null);
-  const [note, setNote] = useState("");
-  const [hydrated, setHydrated] = useState(false);
+  const [note, setNote] = useState(editSale?.note ?? "");
+  const [hydrated, setHydrated] = useState(Boolean(editSale));
+
+  const oldQtyBaseByProduct = useMemo(() => {
+    const map = new Map<string, Decimal>();
+    if (!editSale) return map;
+    for (const it of editSale.items) {
+      map.set(it.productId, add(map.get(it.productId) ?? 0, it.qtyBase));
+    }
+    return map;
+  }, [editSale]);
+
+  const allocatedLaterDec = useMemo(
+    () => (editSale ? round2(editSale.allocatedLater) : new Decimal(0)),
+    [editSale],
+  );
 
   const [searchQuery, setSearchQuery] = useState("");
   const [remoteSearchState, setRemoteSearchState] = useState<{
@@ -216,9 +266,9 @@ export function PosTerminal({
     [topProductIds, productsById],
   );
 
-  // Restore cart from localStorage once after mount
+  // Restore cart from localStorage once after mount (skip when editing a posted sale)
   useEffect(() => {
-    if (restoredRef.current) return;
+    if (isEditMode || restoredRef.current) return;
     restoredRef.current = true;
     const timer = window.setTimeout(() => {
       try {
@@ -259,7 +309,7 @@ export function PosTerminal({
       setHydrated(true);
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [productsById, initialCustomers, accountsById]);
+  }, [isEditMode, productsById, initialCustomers, accountsById]);
 
   // Debounced (250ms) indexed server search (limit 20)
   useEffect(() => {
@@ -272,7 +322,7 @@ export function PosTerminal({
       setSearchingQuery(q);
       try {
         const res = await fetch(
-          `/api/pos/search?q=${encodeURIComponent(q)}`,
+          `/api/products/search?mode=pos&q=${encodeURIComponent(q)}`,
           { signal: controller.signal },
         );
         if (!res.ok) return;
@@ -297,9 +347,9 @@ export function PosTerminal({
     };
   }, [searchQuery, mergeFetchedProducts]);
 
-  // Persist cart to localStorage
+  // Persist cart to localStorage (only in normal POS mode)
   useEffect(() => {
-    if (!hydrated) return;
+    if (isEditMode || !hydrated) return;
     try {
       const payload: PersistedPosState = {
         cart,
@@ -313,24 +363,12 @@ export function PosTerminal({
     } catch {
       // Ignore storage quota/private-mode errors
     }
-  }, [hydrated, cart, customerId, invoiceDiscount, payments, paidEdited, note]);
+  }, [isEditMode, hydrated, cart, customerId, invoiceDiscount, payments, paidEdited, note]);
 
   const localFilteredProducts = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = searchQuery.trim();
     if (!q) return [];
-    const results: PosProductOption[] = [];
-    for (const p of productsById.values()) {
-      if (
-        p.name.toLowerCase().includes(q) ||
-        (p.nameBn?.toLowerCase().includes(q) ?? false) ||
-        p.sku.toLowerCase().includes(q) ||
-        (p.barcode?.toLowerCase().includes(q) ?? false)
-      ) {
-        results.push(p);
-        if (results.length >= 20) break;
-      }
-    }
-    return results;
+    return rankProductMatches(Array.from(productsById.values()), q, 20);
   }, [productsById, searchQuery]);
 
   const trimmedSearch = searchQuery.trim();
@@ -414,6 +452,14 @@ export function PosTerminal({
           ? (prev - 1 + filteredProducts.length) % filteredProducts.length
           : 0,
       );
+    } else if (e.key === "Escape") {
+      if (searchQuery.trim() !== "") {
+        e.preventDefault();
+        e.stopPropagation();
+        setSearchQuery("");
+        setRemoteSearchState(null);
+        setHighlightedIdx(0);
+      }
     } else if (e.key === "Enter") {
       e.preventDefault();
       const rawQ = searchQuery.trim();
@@ -452,7 +498,7 @@ export function PosTerminal({
       try {
         setSearchingQuery(rawQ);
         const res = await fetch(
-          `/api/pos/search?q=${encodeURIComponent(rawQ)}`,
+          `/api/products/search?mode=pos&q=${encodeURIComponent(rawQ)}`,
         );
         if (!res.ok) return;
         const data = (await res.json()) as { products?: PosProductOption[] };
@@ -639,8 +685,9 @@ export function PosTerminal({
   }
 
   // Effective displayed payment rows: when auto-sync is active (!paidEdited),
-  // row 0 always tracks the grand total automatically.
-  const syncedAmt = totalDec.gt(0) ? totalStr : "";
+  // row 0 always tracks the remaining bill (total - allocatedLater) automatically.
+  const payableAtSaleDec = Decimal.max(0, round2(sub(totalDec, allocatedLaterDec)));
+  const syncedAmt = payableAtSaleDec.gt(0) ? payableAtSaleDec.toFixed(2) : "";
   const effectivePayments = paidEdited
     ? payments
     : payments.map((row, idx) =>
@@ -654,9 +701,12 @@ export function PosTerminal({
     }, new Decimal(0)),
   );
 
-  const paidDec = Decimal.min(totalDec, tenderedDec);
-  const dueDec = Decimal.max(0, round2(sub(totalDec, tenderedDec)));
-  const changeDec = Decimal.max(0, round2(sub(tenderedDec, totalDec)));
+  const paidAtSaleDec = Decimal.min(payableAtSaleDec, tenderedDec);
+  const paidDec = round2(add(paidAtSaleDec, allocatedLaterDec));
+  const dueDec = Decimal.max(0, round2(sub(totalDec, paidDec)));
+  const changeDec = Decimal.max(0, round2(sub(tenderedDec, payableAtSaleDec)));
+  const isBelowAllocatedLater =
+    allocatedLaterDec.gt(0) && totalDec.lt(allocatedLaterDec);
 
   const selectedCustomer = customers.find((c) => c.id === customerId);
   const isWalkInDueBlocked = Boolean(selectedCustomer?.isWalkIn && dueDec.gt(0));
@@ -669,7 +719,7 @@ export function PosTerminal({
       {
         key: nextRowKey("pay"),
         accountId: payments[0]?.accountId || defaultCashAccount.id,
-        amount: totalDec.gt(0) ? totalDec.toFixed(2) : "",
+        amount: payableAtSaleDec.gt(0) ? payableAtSaleDec.toFixed(2) : "",
       },
     ]);
   };
@@ -732,7 +782,11 @@ export function PosTerminal({
       const nextTotalBase = add(prevTotalBase, qtyBase);
       qtyBaseByProduct.set(product.id, nextTotalBase);
 
-      if (!allowNegativeStock && nextTotalBase.gt(toDec(product.stockQty))) {
+      const effectiveAvailableStock = add(
+        toDec(product.stockQty),
+        oldQtyBaseByProduct.get(product.id) ?? 0,
+      );
+      if (!allowNegativeStock && nextTotalBase.gt(effectiveAvailableStock)) {
         toast.error(
           `"${product.nameBn || product.name}" এর পর্যাপ্ত স্টক নেই (মজুদ আছে: ${product.stockDisplay})`,
         );
@@ -752,6 +806,18 @@ export function PosTerminal({
       return;
     }
 
+    if (isEditMode && editReason.trim().length < 2) {
+      toast.error("সংশোধনের কারণ লিখুন");
+      return;
+    }
+
+    if (isBelowAllocatedLater) {
+      toast.error(
+        `এই বিক্রয়ে ইতিমধ্যে ${formatBDTBn(allocatedLaterDec)} বাকি আদায় হয়েছে; নতুন বিল তার চেয়ে কম হতে পারবে না`,
+      );
+      return;
+    }
+
     const activePayments = effectivePayments
       .filter((p) => safeDec(p.amount).gt(0))
       .map((p) => ({
@@ -760,28 +826,54 @@ export function PosTerminal({
       }));
 
     startTransition(async () => {
-      const result = await createSaleAction({
-        customerId,
-        items: cart.map((l) => ({
-          productId: l.productId,
-          unitId: l.unitId,
-          qty: l.qty.trim(),
-          unitPrice: l.unitPrice.trim(),
-          discount: l.discount.trim() || "0",
-        })),
-        discount: invoiceDiscount.trim() || "0",
-        payments: activePayments,
-        note,
-      });
+      const result = editSale
+        ? await editPostedSaleAction({
+            id: editSale.id,
+            customerId,
+            date: saleDateYmd || editSale.dateYmd,
+            items: cart.map((l) => ({
+              productId: l.productId,
+              unitId: l.unitId,
+              qty: l.qty.trim(),
+              unitPrice: l.unitPrice.trim(),
+              discount: l.discount.trim() || "0",
+            })),
+            discount: invoiceDiscount.trim() || "0",
+            payments: activePayments,
+            note,
+            reason: editReason.trim(),
+          })
+        : await createSaleAction({
+            customerId,
+            items: cart.map((l) => ({
+              productId: l.productId,
+              unitId: l.unitId,
+              qty: l.qty.trim(),
+              unitPrice: l.unitPrice.trim(),
+              discount: l.discount.trim() || "0",
+            })),
+            discount: invoiceDiscount.trim() || "0",
+            payments: activePayments,
+            note,
+          });
 
       if (result.error || !result.sale) {
-        toast.error(result.error ?? "বিক্রয় সম্পন্ন করা যায়নি");
+        toast.error(
+          result.error ??
+            (editSale ? "বিক্রয় সংশোধন করা যায়নি" : "বিক্রয় সম্পন্ন করা যায়নি"),
+        );
         return;
       }
 
-      toast.success(`বিক্রয় ${result.sale.invoiceNo} সম্পন্ন হয়েছে`);
+      toast.success(
+        editSale
+          ? `বিক্রয় ${result.sale.invoiceNo} সংশোধন করা হয়েছে`
+          : `বিক্রয় ${result.sale.invoiceNo} সম্পন্ন হয়েছে`,
+      );
       setCompletedSale(result.sale);
-      resetCartState();
+      if (!editSale) {
+        resetCartState();
+      }
       router.refresh();
     });
   };
@@ -835,13 +927,33 @@ export function PosTerminal({
         <div className="space-y-4 lg:col-span-7">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h1 className="text-2xl font-bold tracking-tight">বিক্রয় POS</h1>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-2xl font-bold tracking-tight">
+                  {editSale
+                    ? `বিক্রয় সংশোধন — ${editSale.invoiceNo}`
+                    : "বিক্রয় POS"}
+                </h1>
+                {editSale && (
+                  <Badge variant="outline" className="text-xs">
+                    সংশোধন মোড
+                  </Badge>
+                )}
+              </div>
               <p className="text-xs text-muted-foreground">
                 শর্টকাট: <kbd className="rounded border px-1">F2</kbd> খুঁজুন •{" "}
                 <kbd className="rounded border px-1">F9</kbd> সেভ •{" "}
-                <kbd className="rounded border px-1">Esc</kbd> কার্ট খালি
+                <kbd className="rounded border px-1">Esc</kbd> বন্ধ/খালি
               </p>
             </div>
+            {editSale && (
+              <LinkButton
+                variant="outline"
+                size="sm"
+                href={`/sales/${editSale.id}`}
+              >
+                বিস্তারিত ফিরুন
+              </LinkButton>
+            )}
           </div>
 
           {/* Search box */}
@@ -886,14 +998,36 @@ export function PosTerminal({
                     >
                       <div className="min-w-0">
                         <p className="truncate font-medium">
-                          {p.nameBn || p.name}
+                          <HighlightedText
+                            text={p.nameBn || p.name}
+                            query={searchQuery}
+                          />
                         </p>
-                        <p className="text-xs text-muted-foreground">
-                          {p.sku}
-                          {p.nameBn ? ` • ${p.name}` : ""} • স্টক: {p.stockDisplay}
+                        <p className="truncate text-xs text-muted-foreground">
+                          <HighlightedText text={p.sku} query={searchQuery} />
+                          {p.nameBn && (
+                            <>
+                              {" • "}
+                              <HighlightedText
+                                text={p.name}
+                                query={searchQuery}
+                              />
+                            </>
+                          )}
+                          {p.brandName && (
+                            <>
+                              {" • ব্র্যান্ড: "}
+                              <HighlightedText
+                                text={p.brandName}
+                                query={searchQuery}
+                              />
+                            </>
+                          )}
+                          {" • স্টক: "}
+                          {p.stockDisplay}
                         </p>
                       </div>
-                      <span className="ml-2 shrink-0 font-semibold">
+                      <span className="ml-2 shrink-0 font-semibold tabular-nums">
                         {p.defaultSalePrice
                           ? `${formatBDTBn(p.defaultSalePrice)}/${p.defaultSaleUnitNameBn}`
                           : "—"}
@@ -1458,12 +1592,54 @@ export function PosTerminal({
                   </div>
                 )}
 
+                {editSale && (
+                  <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50/70 p-2.5 dark:border-amber-800 dark:bg-amber-950/30">
+                    {allocatedLaterDec.gt(0) && (
+                      <p className="text-xs font-medium text-amber-800 dark:text-amber-300">
+                        এই বিক্রয়ে ইতিমধ্যে বাকি আদায় হয়েছে:{" "}
+                        <span className="tabular-nums">
+                          {formatBDTBn(allocatedLaterDec)}
+                        </span>
+                      </p>
+                    )}
+                    <div className="space-y-1">
+                      <Label htmlFor="pos-edit-date" className="text-xs">
+                        তারিখ
+                      </Label>
+                      <Input
+                        id="pos-edit-date"
+                        type="date"
+                        value={saleDateYmd}
+                        onChange={(e) => setSaleDateYmd(e.target.value)}
+                        className="h-8 text-xs"
+                        disabled={isPending}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="pos-edit-reason" className="text-xs">
+                        সংশোধনের কারণ *
+                      </Label>
+                      <Input
+                        id="pos-edit-reason"
+                        value={editReason}
+                        onChange={(e) => setEditReason(e.target.value)}
+                        placeholder="যেমন: ভুল পণ্য পরিবর্তন বা পরিমাণ ঠিক করা"
+                        className="h-8 text-xs"
+                        disabled={isPending}
+                      />
+                    </div>
+                  </div>
+                )}
+
                 <Button
                   type="button"
                   size="lg"
                   className="w-full text-base font-semibold"
                   disabled={
-                    isPending || cart.length === 0 || isWalkInDueBlocked
+                    isPending ||
+                    cart.length === 0 ||
+                    isWalkInDueBlocked ||
+                    isBelowAllocatedLater
                   }
                   onClick={handleCompleteSale}
                 >
@@ -1472,6 +1648,8 @@ export function PosTerminal({
                       <Loader2 className="mr-2 size-4 animate-spin" />
                       সেভ হচ্ছে...
                     </>
+                  ) : editSale ? (
+                    "সংশোধন সেভ করুন (F9)"
                   ) : (
                     "বিক্রয় সম্পন্ন করুন (F9)"
                   )}
@@ -1496,7 +1674,7 @@ export function PosTerminal({
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
               <CheckCircle2 className="size-5" />
-              বিক্রয় সম্পন্ন হয়েছে!
+              {editSale ? "বিক্রয় সংশোধন সম্পন্ন হয়েছে!" : "বিক্রয় সম্পন্ন হয়েছে!"}
             </DialogTitle>
             <DialogDescription>
               মেমো নং:{" "}
@@ -1561,11 +1739,15 @@ export function PosTerminal({
               variant="secondary"
               className="w-full"
               onClick={() => {
+                if (editSale) {
+                  router.push(`/sales/${editSale.id}`);
+                  return;
+                }
                 setCompletedSale(null);
                 searchRef.current?.focus();
               }}
             >
-              নতুন বিক্রয়
+              {editSale ? "মেমো বিস্তারিত দেখুন" : "নতুন বিক্রয়"}
             </Button>
           </DialogFooter>
         </DialogContent>

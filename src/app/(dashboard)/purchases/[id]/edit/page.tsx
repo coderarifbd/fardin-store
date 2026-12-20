@@ -26,8 +26,11 @@ async function EditPurchaseContent({ params }: EditPurchasePageProps) {
     notFound();
   }
 
-  // POSTED or CANCELLED purchases cannot be edited
-  if (purchase.status !== "DRAFT") {
+  // Only DRAFT or POSTED (without returns) purchases can be edited
+  if (purchase.status === "CANCELLED") {
+    redirect(`/purchases/${purchase.id}`);
+  }
+  if (purchase.status === "POSTED" && !purchase.canEditPosted) {
     redirect(`/purchases/${purchase.id}`);
   }
 
@@ -35,7 +38,7 @@ async function EditPurchaseContent({ params }: EditPurchasePageProps) {
 
   return (
     <PurchaseForm
-      mode="edit"
+      mode={purchase.status === "POSTED" ? "edit-posted" : "edit"}
       todayYmd={todayYmd}
       draft={purchase}
       initialSuppliers={options.suppliers}

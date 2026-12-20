@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { dhakaNow } from "@/lib/dates";
 import { add, mul, round2, sub, toDec } from "@/lib/money";
 import { writeAuditLog } from "@/lib/services/audit";
+import { smartSearchProductIds } from "@/lib/services/product-search";
 import { formatStock, toBase, validateQty } from "@/lib/units-core";
 import type { StockAdjustmentInput } from "@/lib/validations/stock";
 
@@ -310,21 +311,29 @@ export async function listStock(
   }
 
   const search = params.search?.trim();
+  let rankedSearchIds: string[] | null = null;
   if (search) {
-    andConditions.push({
-      OR: [
-        { name: { contains: search, mode: "insensitive" } },
-        { nameBn: { contains: search, mode: "insensitive" } },
-        { sku: { contains: search, mode: "insensitive" } },
-        { barcode: { contains: search, mode: "insensitive" } },
-      ],
+    rankedSearchIds = await smartSearchProductIds(search, {
+      activeOnly: true,
+      limit: 250,
     });
+    if (rankedSearchIds.length === 0) {
+      return {
+        items: [],
+        totalCount: 0,
+        page,
+        pageSize,
+        totalPages: 1,
+        totalStockValue: canSeeCost ? "0.00" : null,
+      };
+    }
+    andConditions.push({ id: { in: rankedSearchIds } });
   }
 
   const where: Prisma.ProductWhereInput = { AND: andConditions };
 
   // Server-side pagination + lean valuation scan in parallel
-  const [totalCount, pageRows, valueRows] = await Promise.all([
+  const [totalCount, rawPageRows, valueRows] = await Promise.all([
     db.product.count({ where }),
     db.product.findMany({
       where,
@@ -347,8 +356,8 @@ export async function listStock(
         },
       },
       orderBy: [{ name: "asc" }],
-      skip: (page - 1) * pageSize,
-      take: pageSize,
+      skip: rankedSearchIds ? 0 : (page - 1) * pageSize,
+      take: rankedSearchIds ? 250 : pageSize,
     }),
     canSeeCost
       ? db.product.findMany({
@@ -357,6 +366,14 @@ export async function listStock(
         })
       : Promise.resolve([]),
   ]);
+
+  let pageRows = rawPageRows;
+  if (rankedSearchIds) {
+    const rankMap = new Map(rankedSearchIds.map((id, i) => [id, i]));
+    pageRows = [...rawPageRows]
+      .sort((a, b) => (rankMap.get(a.id) ?? 9999) - (rankMap.get(b.id) ?? 9999))
+      .slice((page - 1) * pageSize, page * pageSize);
+  }
 
   let totalValue = new Decimal(0);
   if (canSeeCost) {
@@ -527,9 +544,19 @@ export async function getProductStockHistory(
 
   for (const m of product.stockMovements) {
     if (!m.refId) continue;
-    if (m.refType === "SALE" || m.refType === "SALE_CANCEL") {
+    if (
+      m.refType === "SALE" ||
+      m.refType === "SALE_CANCEL" ||
+      m.refType === "SALE_AMEND" ||
+      m.refType === "SALE_AMEND_REVERSAL"
+    ) {
       saleIds.add(m.refId);
-    } else if (m.refType === "PURCHASE" || m.refType === "PURCHASE_CANCEL") {
+    } else if (
+      m.refType === "PURCHASE" ||
+      m.refType === "PURCHASE_CANCEL" ||
+      m.refType === "PURCHASE_AMEND" ||
+      m.refType === "PURCHASE_AMEND_REVERSAL"
+    ) {
       purchaseIds.add(m.refId);
     } else if (m.refType === "SALE_RETURN") {
       saleReturnIds.add(m.refId);
@@ -609,7 +636,12 @@ export async function getProductStockHistory(
       let refHref: string | null = null;
 
       if (m.refId) {
-        if (m.refType === "SALE" || m.refType === "SALE_CANCEL") {
+        if (
+          m.refType === "SALE" ||
+          m.refType === "SALE_CANCEL" ||
+          m.refType === "SALE_AMEND" ||
+          m.refType === "SALE_AMEND_REVERSAL"
+        ) {
           const inv = saleMap.get(m.refId);
           if (inv) {
             refLabel = inv;
@@ -617,7 +649,9 @@ export async function getProductStockHistory(
           }
         } else if (
           m.refType === "PURCHASE" ||
-          m.refType === "PURCHASE_CANCEL"
+          m.refType === "PURCHASE_CANCEL" ||
+          m.refType === "PURCHASE_AMEND" ||
+          m.refType === "PURCHASE_AMEND_REVERSAL"
         ) {
           const inv = purchaseMap.get(m.refId);
           if (inv) {
@@ -639,11 +673,22 @@ export async function getProductStockHistory(
         }
       }
 
+      const isAmend =
+        m.refType === "SALE_AMEND" ||
+        m.refType === "SALE_AMEND_REVERSAL" ||
+        m.refType === "PURCHASE_AMEND" ||
+        m.refType === "PURCHASE_AMEND_REVERSAL";
+      const typeLabelBn = isAmend
+        ? m.refType?.endsWith("REVERSAL")
+          ? "সংশোধন (রিভার্স)"
+          : "সংশোধন"
+        : MOVEMENT_TYPE_LABELS_BN[m.type];
+
       return {
         id: m.id,
         date: m.date.toISOString(),
         type: m.type,
-        typeLabelBn: MOVEMENT_TYPE_LABELS_BN[m.type],
+        typeLabelBn,
         qtyBase: qtyDec.toString(),
         qtyDisplay,
         isPositive,

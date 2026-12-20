@@ -18,6 +18,7 @@ import {
   postDraftPurchaseAction,
 } from "@/actions/purchase";
 import { PrintDocument } from "@/components/print/print-document";
+import { RevisionHistoryCard } from "@/components/print/revision-history-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -133,6 +134,11 @@ export function PurchaseView({ purchase, shop }: PurchaseViewProps) {
               >
                 {STATUS_LABELS_BN[purchase.status]}
               </Badge>
+              {purchase.isRevised && (
+                <Badge variant="outline" className="text-xs">
+                  সংশোধিত
+                </Badge>
+              )}
             </div>
             <p className="text-sm text-muted-foreground">
               {formatDateBn(purchase.date)} •{" "}
@@ -172,6 +178,16 @@ export function PurchaseView({ purchase, shop }: PurchaseViewProps) {
                 পোস্ট করুন
               </Button>
             </>
+          )}
+
+          {purchase.canEditPosted && (
+            <LinkButton
+              variant="outline"
+              href={`/purchases/${purchase.id}/edit`}
+            >
+              <Pencil className="mr-1.5 size-4" />
+              এডিট
+            </LinkButton>
           )}
 
           {purchase.hasReturnableItems && (
@@ -236,6 +252,11 @@ export function PurchaseView({ purchase, shop }: PurchaseViewProps) {
             <div className="space-y-0.5 sm:text-right">
               <p className="tabular-nums font-semibold">
                 ইনভয়েস: {purchase.invoiceNo}
+                {purchase.isRevised && (
+                  <span className="ml-2 rounded border border-black px-1.5 py-0.5 text-[11px] font-medium">
+                    সংশোধিত
+                  </span>
+                )}
               </p>
               {purchase.supplierMemoNo && (
                 <p>মেমো নং: {purchase.supplierMemoNo}</p>
@@ -406,6 +427,9 @@ export function PurchaseView({ purchase, shop }: PurchaseViewProps) {
           </CardContent>
         </Card>
       )}
+
+      {/* Revision History (screen only) */}
+      <RevisionHistoryCard revisions={purchase.revisions} />
 
       {/* Cancel Dialog */}
       <Dialog open={cancelOpen} onOpenChange={setCancelOpen}>

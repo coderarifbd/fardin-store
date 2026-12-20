@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getCurrentUser } from "@/lib/auth-helpers";
-import { searchPosProducts } from "@/lib/services/sale";
+import { smartSearchProducts } from "@/lib/services/product-search";
 
 export async function GET(request: NextRequest) {
   const user = await getCurrentUser();
@@ -13,6 +13,11 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ products: [] });
   }
 
-  const products = await searchPosProducts(q, 20);
+  const products = await smartSearchProducts(q, {
+    mode: "pos",
+    activeOnly: true,
+    limit: 20,
+    actorRole: user.role,
+  });
   return NextResponse.json({ products });
 }

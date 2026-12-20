@@ -67,7 +67,29 @@ export const cancelSaleSchema = z.object({
     .max(300, "কারণ সর্বোচ্চ ৩০০ অক্ষরের হতে পারে"),
 });
 
+export const editPostedSaleSchema = z.object({
+  id: z.string().min(1, "বিক্রয় আইডি পাওয়া যায়নি"),
+  customerId: z.string().min(1, "কাস্টমার নির্বাচন করুন"),
+  date: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "সঠিক তারিখ দিন")
+    .optional(),
+  items: z
+    .array(saleItemInputSchema)
+    .min(1, "কার্টে কমপক্ষে একটি প্রোডাক্ট যোগ করুন"),
+  discount: nonNegativeDecString.optional(),
+  payments: z.array(salePaymentInputSchema),
+  note: z.string().trim().max(500).optional(),
+  reason: z
+    .string()
+    .trim()
+    .min(2, "সংশোধনের কারণ লিখুন")
+    .max(300, "কারণ সর্বোচ্চ ৩০০ অক্ষরের হতে পারে"),
+});
+
 export type SaleItemInput = z.infer<typeof saleItemInputSchema>;
 export type SalePaymentInput = z.infer<typeof salePaymentInputSchema>;
 export type CreateSaleInput = z.infer<typeof createSaleSchema>;
 export type CancelSaleInput = z.infer<typeof cancelSaleSchema>;
+export type EditPostedSaleInput = z.infer<typeof editPostedSaleSchema>;

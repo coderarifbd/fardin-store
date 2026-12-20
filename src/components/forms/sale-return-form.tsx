@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import Decimal from "decimal.js";
-import { ArrowLeft, CheckCircle2, Loader2, Printer, RotateCcw } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Loader2, Printer, RotateCcw, Search } from "lucide-react";
 import { toast } from "sonner";
 import { createSaleReturnAction } from "@/actions/returns";
 import type { MemoPrintMode } from "@/components/print/sale-memo";
@@ -15,6 +15,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { HighlightedText } from "@/components/ui/highlighted-text";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { LinkButton } from "@/components/ui/link-button";
@@ -44,6 +45,7 @@ import {
   toBanglaDigits,
   toDec,
 } from "@/lib/money";
+import { scoreProductMatch } from "@/lib/search-utils";
 import type {
   SaleReturnFormData,
   SaleReturnFormLine,
@@ -99,7 +101,25 @@ export function SaleReturnForm({ data, shop }: SaleReturnFormProps) {
   );
   const [accountId, setAccountId] = useState<string>(defaultCashAcc);
   const [note, setNote] = useState("");
+  const [lineQuery, setLineQuery] = useState("");
   const [isPending, startTransition] = useTransition();
+
+  const visibleLines = useMemo(() => {
+    const q = lineQuery.trim();
+    if (!q) return data.lines;
+    return data.lines.filter(
+      (line) =>
+        scoreProductMatch(
+          {
+            id: line.saleItemId,
+            sku: "",
+            name: line.productName,
+            nameBn: line.productNameBn,
+          },
+          q,
+        ) > 0,
+    );
+  }, [data.lines, lineQuery]);
 
   const [completedSlip, setCompletedSlip] = useState<SaleReturnSlipData | null>(
     null,
@@ -350,6 +370,23 @@ export function SaleReturnForm({ data, shop }: SaleReturnFormProps) {
             যে পণ্যগুলো ফেরত এসেছে সেগুলোর পরিমাণ লিখুন। ফেরতের টাকা স্বয়ংক্রিয়ভাবে
             হিসাব হবে (প্রয়োজনে কমানো যাবে, বাড়ানো যাবে না)।
           </CardDescription>
+          {data.lines.length > 1 && (
+            <div className="relative mt-2 max-w-sm">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={lineQuery}
+                onChange={(e) => setLineQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    setLineQuery("");
+                  }
+                }}
+                placeholder="পণ্য খুঁজুন..."
+                className="h-9 pl-8"
+              />
+            </div>
+          )}
         </CardHeader>
         <CardContent>
           <div className="overflow-x-auto">
@@ -365,7 +402,7 @@ export function SaleReturnForm({ data, shop }: SaleReturnFormProps) {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {data.lines.map((line) => {
+                {visibleLines.map((line) => {
                   const d = drafts[line.saleItemId] ?? { qty: "", amount: "0.00" };
                   const returnable = toDec(line.returnableQty);
                   const maxAmt = calcMaxRefund(line, d.qty);
@@ -375,7 +412,10 @@ export function SaleReturnForm({ data, shop }: SaleReturnFormProps) {
                     <TableRow key={line.saleItemId}>
                       <TableCell>
                         <div className="font-medium">
-                          {line.productNameBn || line.productName}
+                          <HighlightedText
+                            text={line.productNameBn || line.productName}
+                            query={lineQuery}
+                          />
                         </div>
                         <div className="text-xs text-muted-foreground">
                           ইউনিট: {line.unitNameBn}
