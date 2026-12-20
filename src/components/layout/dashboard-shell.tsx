@@ -16,6 +16,7 @@ import {
   Package,
   PanelLeftClose,
   PanelLeftOpen,
+  Plus,
   Receipt,
   Settings,
   ShieldCheck,
@@ -28,6 +29,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { logoutAction } from "@/actions/auth";
+import { ExpenseFormDialog } from "@/components/forms/expense-form-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -82,6 +84,7 @@ export function DashboardShell({
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [quickExpenseOpen, setQuickExpenseOpen] = useState(false);
   const [isLoggingOut, startLogout] = useTransition();
 
   const navItems = getNavItemsForRole(user.role);
@@ -212,6 +215,17 @@ export function DashboardShell({
           </div>
 
           <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => setQuickExpenseOpen(true)}
+              aria-label="দ্রুত খরচ যোগ করুন"
+            >
+              <Plus className="size-4" />
+              <span>খরচ</span>
+            </Button>
+
             <div className="flex items-center gap-1.5 text-right">
               <span className="max-w-[96px] truncate text-sm font-medium sm:max-w-[160px]">
                 {user.name}
@@ -245,6 +259,11 @@ export function DashboardShell({
 
         <main className="flex-1 p-4 md:p-6 print:p-0">{children}</main>
       </div>
+
+      <ExpenseFormDialog
+        open={quickExpenseOpen}
+        onOpenChange={setQuickExpenseOpen}
+      />
     </div>
   );
 }

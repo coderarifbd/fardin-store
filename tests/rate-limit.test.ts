@@ -49,6 +49,7 @@ describe("role navigation visibility", () => {
       "/sales",
       "/products",
       "/customers",
+      "/expenses",
     ]);
 
     const managerHrefs = getNavItemsForRole("MANAGER").map((i) => i.href);

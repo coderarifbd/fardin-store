@@ -108,6 +108,7 @@ model Setting {
   currency             String   @default("BDT")
   allowNegativeStock   Boolean  @default(false)
   fiscalYearStartMonth Int      @default(1)
+  cashierExpenseLimit  Decimal  @default(500) @db.Decimal(14, 2)
   memoFooter           String?
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
@@ -461,11 +462,12 @@ model Account {
   createdAt      DateTime    @default(now())
   updatedAt      DateTime    @updatedAt
 
-  transactions     Transaction[]
-  purchases        Purchase[]
-  expenses         Expense[]
-  salaryPayments   SalaryPayment[]
-  employeeAdvances EmployeeAdvance[]
+  transactions      Transaction[]
+  purchases         Purchase[]
+  expenses          Expense[]
+  recurringExpenses RecurringExpense[]
+  salaryPayments    SalaryPayment[]
+  employeeAdvances  EmployeeAdvance[]
 
   @@map("accounts")
 }
@@ -517,31 +519,58 @@ model PaymentAllocation {
 model ExpenseCategory {
   id        String   @id @default(cuid())
   name      String   @unique
+  isActive  Boolean  @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  expenses Expense[]
+  expenses          Expense[]
+  recurringExpenses RecurringExpense[]
 
   @@map("expense_categories")
 }
 
-model Expense {
-  id          String    @id @default(cuid())
-  categoryId  String
-  accountId   String
-  date        DateTime
-  amount      Decimal   @db.Decimal(14, 2)
-  status      DocStatus @default(POSTED)
-  note        String?
-  createdById String
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+model RecurringExpense {
+  id         String   @id @default(cuid())
+  name       String
+  categoryId String
+  accountId  String
+  amount     Decimal  @db.Decimal(14, 2)
+  dayOfMonth Int
+  isActive   Boolean  @default(true)
+  note       String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
 
-  category  ExpenseCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
-  account   Account         @relation(fields: [accountId], references: [id], onDelete: Restrict)
-  createdBy User            @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  category ExpenseCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  account  Account         @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  expenses Expense[]
+
+  @@map("recurring_expenses")
+}
+
+model Expense {
+  id                 String    @id @default(cuid())
+  categoryId         String
+  accountId          String
+  date               DateTime
+  amount             Decimal   @db.Decimal(14, 2)
+  status             DocStatus @default(POSTED)
+  cancelledAt        DateTime?
+  cancelReason       String?
+  recurringExpenseId String?
+  recurringMonth     String?
+  note               String?
+  createdById        String
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  category         ExpenseCategory   @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  account          Account           @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  recurringExpense RecurringExpense? @relation(fields: [recurringExpenseId], references: [id], onDelete: Restrict)
+  createdBy        User              @relation(fields: [createdById], references: [id], onDelete: Restrict)
 
   @@index([date])
+  @@index([recurringExpenseId, recurringMonth])
   @@map("expenses")
 }
 
