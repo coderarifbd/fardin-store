@@ -90,9 +90,10 @@ model User {
   saleReturns     SaleReturn[]
   purchaseReturns PurchaseReturn[]
   stockMovements  StockMovement[]
-  transactions    Transaction[]
-  expenses        Expense[]
-  employee        Employee?
+  transactions     Transaction[]
+  expenses         Expense[]
+  salaryPayments   SalaryPayment[]
+  employee         Employee?
 
   @@map("users")
 }
@@ -610,38 +611,68 @@ model Attendance {
 }
 
 model SalaryPayment {
-  id              String   @id @default(cuid())
+  id              String    @id @default(cuid())
   employeeId      String
   month           String
-  basic           Decimal  @db.Decimal(14, 2)
-  bonus           Decimal  @default(0) @db.Decimal(14, 2)
-  deduction       Decimal  @default(0) @db.Decimal(14, 2)
-  advanceAdjusted Decimal  @default(0) @db.Decimal(14, 2)
-  netPaid         Decimal  @db.Decimal(14, 2)
+  basic           Decimal   @db.Decimal(14, 2)
+  bonus           Decimal   @default(0) @db.Decimal(14, 2)
+  deduction       Decimal   @default(0) @db.Decimal(14, 2)
+  advanceAdjusted Decimal   @default(0) @db.Decimal(14, 2)
+  netPaid         Decimal   @db.Decimal(14, 2)
+  presentDays     Int       @default(0)
+  absentDays      Int       @default(0)
+  halfDays        Int       @default(0)
+  leaveDays       Int       @default(0)
   accountId       String
   paidAt          DateTime
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  status          DocStatus @default(POSTED)
+  cancelledAt     DateTime?
+  cancelReason    String?
+  note            String?
+  createdById     String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
-  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
-  account  Account  @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  employee           Employee                  @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  account            Account                   @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  createdBy          User?                     @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  advanceAdjustments SalaryAdvanceAdjustment[]
 
-  @@unique([employeeId, month])
+  @@index([employeeId, month])
   @@map("salary_payments")
 }
 
 model EmployeeAdvance {
-  id         String   @id @default(cuid())
-  employeeId String
-  date       DateTime
-  amount     Decimal  @db.Decimal(14, 2)
-  accountId  String
-  isSettled  Boolean  @default(false)
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  id            String   @id @default(cuid())
+  employeeId    String
+  date          DateTime
+  amount        Decimal  @db.Decimal(14, 2)
+  settledAmount Decimal  @default(0) @db.Decimal(14, 2)
+  accountId     String
+  isSettled     Boolean  @default(false)
+  note          String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
-  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
-  account  Account  @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  employee    Employee                  @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  account     Account                   @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  adjustments SalaryAdvanceAdjustment[]
 
   @@map("employee_advances")
+}
+
+model SalaryAdvanceAdjustment {
+  id                String   @id @default(cuid())
+  salaryPaymentId   String
+  employeeAdvanceId String
+  amount            Decimal  @db.Decimal(14, 2)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  salaryPayment   SalaryPayment   @relation(fields: [salaryPaymentId], references: [id], onDelete: Restrict)
+  employeeAdvance EmployeeAdvance @relation(fields: [employeeAdvanceId], references: [id], onDelete: Restrict)
+
+  @@index([salaryPaymentId])
+  @@index([employeeAdvanceId])
+  @@map("salary_advance_adjustments")
 }

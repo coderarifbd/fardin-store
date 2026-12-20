@@ -226,12 +226,16 @@ export function DashboardShell({
               <span>খরচ</span>
             </Button>
 
-            <div className="flex items-center gap-1.5 text-right">
+            <Link
+              href="/me"
+              title="আমার হাজিরা ও বেতন স্লিপ"
+              className="flex items-center gap-1.5 rounded-md px-1.5 py-1 text-right transition-colors hover:bg-muted"
+            >
               <span className="max-w-[96px] truncate text-sm font-medium sm:max-w-[160px]">
                 {user.name}
               </span>
               <Badge variant="secondary">{ROLE_LABELS_BN[user.role]}</Badge>
-            </div>
+            </Link>
 
             <Button
               type="button"
