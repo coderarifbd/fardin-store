@@ -45,10 +45,7 @@ const logoUrlSchema = z
   .refine((val) => {
     if (!val) return true;
     if (val.length > MAX_LOGO_DATA_URL_CHARS) return false;
-    return (
-      /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/.test(val) ||
-      /^\/uploads\/[A-Za-z0-9._-]+$/.test(val)
-    );
+    return /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/.test(val);
   }, "লোগো PNG/JPG/WebP ফরম্যাটে এবং ২০০ KB এর কম হতে হবে");
 
 export const updateSettingsSchema = z.object({

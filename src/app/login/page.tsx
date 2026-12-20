@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
 import { LoginForm } from "@/components/forms/login-form";
 import { getCurrentUser } from "@/lib/auth-helpers";
 import { getShopName } from "@/lib/services/setting";
@@ -9,6 +10,7 @@ interface LoginPageProps {
 }
 
 async function LoginContent({ searchParams }: LoginPageProps) {
+  await connection();
   const [user, sp] = await Promise.all([getCurrentUser(), searchParams]);
   if (user) {
     redirect("/");

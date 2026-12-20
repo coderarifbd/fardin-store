@@ -1328,7 +1328,7 @@ export async function getSaleDetail(
       refundMethod: isCash ? "CASH_REFUND" : "REDUCE_DUE",
       accountName: accName,
       total: ret.total.toFixed(2),
-      costTotal: ret.costTotal.toFixed(2),
+      costTotal: isCashier ? null : ret.costTotal.toFixed(2),
       note: ret.note,
       createdByName: ret.createdBy.name,
       items: ret.items.map((ri) => ({

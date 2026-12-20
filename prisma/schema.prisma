@@ -686,3 +686,12 @@ model SalaryAdvanceAdjustment {
   @@index([employeeAdvanceId])
   @@map("salary_advance_adjustments")
 }
+
+model LoginAttempt {
+  id       String   @id @default(cuid())
+  phone    String
+  failedAt DateTime @default(now())
+
+  @@index([phone, failedAt])
+  @@map("login_attempts")
+}

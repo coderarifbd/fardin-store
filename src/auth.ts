@@ -34,7 +34,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
         const { phone, password } = parsed.data;
 
-        const rateStatus = isLoginRateLimited(phone);
+        const rateStatus = await isLoginRateLimited(phone);
         if (rateStatus.limited) {
           throw new RateLimitError();
         }
@@ -51,17 +51,17 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         });
 
         if (!user || !user.isActive) {
-          recordFailedLogin(phone);
+          await recordFailedLogin(phone);
           throw new InvalidCredentialsError();
         }
 
         const passwordMatch = await bcrypt.compare(password, user.passwordHash);
         if (!passwordMatch) {
-          recordFailedLogin(phone);
+          await recordFailedLogin(phone);
           throw new InvalidCredentialsError();
         }
 
-        clearLoginAttempts(phone);
+        await clearLoginAttempts(phone);
 
         return {
           id: user.id,

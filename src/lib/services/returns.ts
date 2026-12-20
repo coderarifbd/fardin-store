@@ -30,7 +30,7 @@ export interface SaleReturnSlipData {
   refundMethod: "CASH_REFUND" | "REDUCE_DUE";
   accountName: string | null;
   total: string;
-  costTotal: string;
+  costTotal: string | null;
   note: string | null;
   createdByName: string;
   items: Array<{
@@ -492,7 +492,7 @@ export async function createSaleReturn(
       refundMethod: input.refundMethod,
       accountName: refundAccount?.name ?? null,
       total: totalRefund.toFixed(2),
-      costTotal: totalCost.toFixed(2),
+      costTotal: actor.role === "CASHIER" ? null : totalCost.toFixed(2),
       note: input.note?.trim() || null,
       createdByName: actor.name,
       items: preparedLines.map((l) => ({

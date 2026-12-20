@@ -46,3 +46,9 @@ next-env.d.ts
 
 # local database backups
 /backups
+
+# playwright e2e results
+/test-results
+/playwright-report
+/blob-report
+/playwright/.cache

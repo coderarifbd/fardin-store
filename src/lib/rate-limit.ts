@@ -1,46 +1,48 @@
+import { db } from "@/lib/db";
+
 const MAX_FAILED_ATTEMPTS = 5;
 const WINDOW_MS = 10 * 60 * 1000; // 10 minutes
 
-const globalForRateLimit = globalThis as unknown as {
-  loginAttempts: Map<string, number[]> | undefined;
-};
-
-const loginAttempts =
-  globalForRateLimit.loginAttempts ?? new Map<string, number[]>();
-
-if (process.env.NODE_ENV !== "production") {
-  globalForRateLimit.loginAttempts = loginAttempts;
+export interface RateLimitDbClient {
+  loginAttempt: {
+    findMany: (args: {
+      where: { phone: string; failedAt: { gt: Date } };
+      orderBy: { failedAt: "asc" };
+      select: { failedAt: true };
+    }) => Promise<Array<{ failedAt: Date }>>;
+    create: (args: {
+      data: { phone: string; failedAt: Date };
+    }) => Promise<unknown>;
+    deleteMany: (args: {
+      where: { phone: string } | { phone: string; failedAt: { lte: Date } };
+    }) => Promise<unknown>;
+  };
 }
 
 function normalizeKey(phone: string): string {
   return phone.trim();
 }
 
-function pruneOldAttempts(timestamps: number[], now: number): number[] {
-  const cutoff = now - WINDOW_MS;
-  return timestamps.filter((ts) => ts > cutoff);
-}
-
-export function isLoginRateLimited(
+/**
+ * Serverless-safe login rate limiter backed by the `login_attempts` DB table.
+ * Blocks login for a phone number after 5 failed attempts within 10 minutes.
+ */
+export async function isLoginRateLimited(
   phone: string,
   now = Date.now(),
-): { limited: boolean; remainingSeconds: number } {
+  client: RateLimitDbClient = db,
+): Promise<{ limited: boolean; remainingSeconds: number }> {
   const key = normalizeKey(phone);
-  const existing = loginAttempts.get(key);
-  if (!existing || existing.length === 0) {
-    return { limited: false, remainingSeconds: 0 };
-  }
+  const cutoff = new Date(now - WINDOW_MS);
 
-  const recent = pruneOldAttempts(existing, now);
-  if (recent.length === 0) {
-    loginAttempts.delete(key);
-    return { limited: false, remainingSeconds: 0 };
-  }
-
-  loginAttempts.set(key, recent);
+  const recent = await client.loginAttempt.findMany({
+    where: { phone: key, failedAt: { gt: cutoff } },
+    orderBy: { failedAt: "asc" },
+    select: { failedAt: true },
+  });
 
   if (recent.length >= MAX_FAILED_ATTEMPTS) {
-    const oldest = recent[0]!;
+    const oldest = recent[0]!.failedAt.getTime();
     const remainingMs = Math.max(0, oldest + WINDOW_MS - now);
     return {
       limited: true,
@@ -51,14 +53,28 @@ export function isLoginRateLimited(
   return { limited: false, remainingSeconds: 0 };
 }
 
-export function recordFailedLogin(phone: string, now = Date.now()): void {
+export async function recordFailedLogin(
+  phone: string,
+  now = Date.now(),
+  client: RateLimitDbClient = db,
+): Promise<void> {
   const key = normalizeKey(phone);
-  const existing = loginAttempts.get(key) ?? [];
-  const recent = pruneOldAttempts(existing, now);
-  recent.push(now);
-  loginAttempts.set(key, recent);
+  const cutoff = new Date(now - WINDOW_MS);
+
+  await client.loginAttempt.deleteMany({
+    where: { phone: key, failedAt: { lte: cutoff } },
+  });
+
+  await client.loginAttempt.create({
+    data: { phone: key, failedAt: new Date(now) },
+  });
 }
 
-export function clearLoginAttempts(phone: string): void {
-  loginAttempts.delete(normalizeKey(phone));
+export async function clearLoginAttempts(
+  phone: string,
+  client: RateLimitDbClient = db,
+): Promise<void> {
+  await client.loginAttempt.deleteMany({
+    where: { phone: normalizeKey(phone) },
+  });
 }
