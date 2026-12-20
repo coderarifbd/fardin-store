@@ -1,0 +1,248 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import {
+  BarChart3,
+  Boxes,
+  CalendarDays,
+  Landmark,
+  LayoutDashboard,
+  Loader2,
+  LogOut,
+  Menu,
+  Package,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Receipt,
+  Settings,
+  ShieldCheck,
+  ShoppingBag,
+  ShoppingCart,
+  Store,
+  Truck,
+  UserCheck,
+  Users,
+  Wallet,
+} from "lucide-react";
+import { logoutAction } from "@/actions/auth";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import type { Role } from "@/generated/prisma/client";
+import {
+  getNavItemsForRole,
+  ROLE_LABELS_BN,
+  type NavIconKey,
+} from "@/lib/navigation";
+import { cn } from "@/lib/utils";
+
+const ICON_MAP: Record<NavIconKey, React.ComponentType<{ className?: string }>> = {
+  dashboard: LayoutDashboard,
+  pos: ShoppingCart,
+  sales: Receipt,
+  purchases: ShoppingBag,
+  products: Package,
+  stock: Boxes,
+  customers: Users,
+  suppliers: Truck,
+  expenses: Wallet,
+  accounts: Landmark,
+  employees: UserCheck,
+  reports: BarChart3,
+  settings: Settings,
+  users: ShieldCheck,
+};
+
+interface DashboardShellProps {
+  user: {
+    id: string;
+    name: string;
+    role: Role;
+  };
+  shopName: string;
+  currentDateBn: string;
+  children: React.ReactNode;
+}
+
+export function DashboardShell({
+  user,
+  shopName,
+  currentDateBn,
+  children,
+}: DashboardShellProps) {
+  const pathname = usePathname();
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [isLoggingOut, startLogout] = useTransition();
+
+  const navItems = getNavItemsForRole(user.role);
+
+  const isActive = (href: string) => {
+    if (href === "/") {
+      return pathname === "/";
+    }
+    return pathname === href || pathname.startsWith(`${href}/`);
+  };
+
+  const handleLogout = () => {
+    startLogout(async () => {
+      await logoutAction();
+    });
+  };
+
+  const renderNavLinks = (isCollapsed: boolean, onNavigate?: () => void) => (
+    <nav className="flex-1 space-y-1 overflow-y-auto p-2" aria-label="প্রধান মেনু">
+      {navItems.map((item) => {
+        const Icon = ICON_MAP[item.icon];
+        const active = isActive(item.href);
+        return (
+          <Link
+            key={item.href}
+            href={item.href}
+            onClick={onNavigate}
+            title={isCollapsed ? item.label : undefined}
+            className={cn(
+              "flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+              active
+                ? "bg-primary text-primary-foreground"
+                : "text-muted-foreground hover:bg-muted hover:text-foreground",
+              isCollapsed && "justify-center px-2",
+            )}
+          >
+            <Icon className="size-4 shrink-0" />
+            {!isCollapsed && <span className="truncate">{item.label}</span>}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+
+  return (
+    <div className="flex min-h-screen w-full bg-muted/30">
+      {/* Desktop Sidebar */}
+      <aside
+        className={cn(
+          "hidden shrink-0 flex-col border-r bg-background transition-all duration-200 md:flex",
+          collapsed ? "w-16" : "w-64",
+        )}
+      >
+        <div
+          className={cn(
+            "flex h-14 items-center border-b px-3",
+            collapsed ? "justify-center" : "gap-2.5",
+          )}
+        >
+          <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+            <Store className="size-4" />
+          </div>
+          {!collapsed && (
+            <span className="truncate text-base font-bold">{shopName}</span>
+          )}
+        </div>
+        {renderNavLinks(collapsed)}
+      </aside>
+
+      {/* Mobile Sidebar Sheet */}
+      <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
+        <SheetContent side="left" className="w-72 p-0">
+          <SheetHeader className="border-b px-4 py-3 text-left">
+            <SheetTitle className="flex items-center gap-2.5 text-base font-bold">
+              <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+                <Store className="size-4" />
+              </span>
+              <span className="truncate">{shopName}</span>
+            </SheetTitle>
+          </SheetHeader>
+          <div className="flex flex-1 flex-col overflow-hidden">
+            {renderNavLinks(false, () => setMobileOpen(false))}
+          </div>
+        </SheetContent>
+      </Sheet>
+
+      {/* Main Content Area */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Top Bar */}
+        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b bg-background/95 px-3 backdrop-blur md:px-5">
+          <div className="flex min-w-0 items-center gap-2">
+            {/* Mobile menu button */}
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="md:hidden"
+              onClick={() => setMobileOpen(true)}
+              aria-label="মেনু খুলুন"
+            >
+              <Menu className="size-5" />
+            </Button>
+
+            {/* Desktop sidebar collapse toggle */}
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="hidden md:inline-flex"
+              onClick={() => setCollapsed((prev) => !prev)}
+              aria-label={collapsed ? "সাইডবার বড় করুন" : "সাইডবার ছোট করুন"}
+            >
+              {collapsed ? (
+                <PanelLeftOpen className="size-4" />
+              ) : (
+                <PanelLeftClose className="size-4" />
+              )}
+            </Button>
+
+            <span className="truncate text-sm font-semibold sm:text-base">
+              {shopName}
+            </span>
+
+            <span className="hidden items-center gap-1.5 rounded-md bg-muted px-2.5 py-1 text-xs text-muted-foreground lg:inline-flex">
+              <CalendarDays className="size-3.5" />
+              {currentDateBn}
+            </span>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+            <div className="flex items-center gap-1.5 text-right">
+              <span className="max-w-[96px] truncate text-sm font-medium sm:max-w-[160px]">
+                {user.name}
+              </span>
+              <Badge variant="secondary">{ROLE_LABELS_BN[user.role]}</Badge>
+            </div>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleLogout}
+              disabled={isLoggingOut}
+              aria-label="লগআউট"
+            >
+              {isLoggingOut ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <LogOut className="size-4" />
+              )}
+              <span className="hidden sm:inline">লগআউট</span>
+            </Button>
+          </div>
+        </header>
+
+        {/* Mobile date strip */}
+        <div className="flex items-center gap-1.5 border-b bg-background px-4 py-1.5 text-xs text-muted-foreground lg:hidden">
+          <CalendarDays className="size-3.5" />
+          <span>{currentDateBn}</span>
+        </div>
+
+        <main className="flex-1 p-4 md:p-6">{children}</main>
+      </div>
+    </div>
+  );
+}
