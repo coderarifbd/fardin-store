@@ -6,9 +6,9 @@ import {
   dayRange,
   DHAKA_TZ,
   dhakaNow,
+  fiscalYearRange,
   formatDateBn,
   monthRange,
-  yearRange,
 } from "@/lib/dates";
 import {
   getCashFlow,
@@ -23,13 +23,16 @@ import {
   getStockValuation,
   getTrend,
 } from "@/lib/services/report";
-import { getShopInfo } from "@/lib/services/setting";
+import { getFullSettings, getShopInfo } from "@/lib/services/setting";
 
 const YMD_RE = /^\d{4}-\d{2}-\d{2}$/;
 const YM_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const YEAR_RE = /^\d{4}$/;
 
-function resolveRangeFromParams(sp: URLSearchParams) {
+function resolveRangeFromParams(
+  sp: URLSearchParams,
+  fiscalStartMonth: number,
+) {
   const now = dhakaNow();
   const curYmd = formatInTimeZone(now, DHAKA_TZ, "yyyy-MM-dd");
   const curYear = Number(formatInTimeZone(now, DHAKA_TZ, "yyyy"));
@@ -90,15 +93,15 @@ function resolveRangeFromParams(sp: URLSearchParams) {
 
   if (tab === "yearly") {
     const y = YEAR_RE.test(yearParam) ? Number(yearParam) : curYear;
-    const r = yearRange(y);
+    const r = fiscalYearRange(y, fiscalStartMonth);
     return {
       tab,
       dateYmd: curYmd,
-      monthYm: `${y}-01`,
+      monthYm: `${y}-${String(fiscalStartMonth).padStart(2, "0")}`,
       yearNum: y,
       from: r.start,
       to: r.end,
-      label: String(y),
+      label: fiscalStartMonth === 1 ? String(y) : `${y}-${y + 1}`,
     };
   }
 
@@ -166,8 +169,11 @@ export async function GET(req: NextRequest) {
   }
 
   const sp = req.nextUrl.searchParams;
-  const ctx = resolveRangeFromParams(sp);
-  const shop = await getShopInfo();
+  const [shop, fullSettings] = await Promise.all([
+    getShopInfo(),
+    getFullSettings(),
+  ]);
+  const ctx = resolveRangeFromParams(sp, fullSettings.fiscalYearStartMonth);
 
   const wb = new ExcelJS.Workbook();
   wb.creator = shop.shopName;

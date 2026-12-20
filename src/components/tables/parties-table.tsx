@@ -18,6 +18,7 @@ import { PartyFormDialog } from "@/components/forms/party-form-dialog";
 import { PartyPaymentDialog } from "@/components/forms/party-payment-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { LinkButton } from "@/components/ui/link-button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -112,21 +113,18 @@ export function PartiesTable({
     router.push(buildUrl({ search: searchInput, page: 1 }));
   };
 
-  const handleToggleActive = (party: PartyListItem) => {
-    const nextActive = !party.isActive;
-    if (!nextActive && !toDec(party.balance).isZero()) {
-      toast.error(
-        `বাকি/ব্যালেন্স শূন্য না হলে ${title} নিষ্ক্রিয় করা যাবে না`,
-      );
-      return;
-    }
+  const [confirmDeactivate, setConfirmDeactivate] =
+    useState<PartyListItem | null>(null);
 
+  const executeToggleActive = (party: PartyListItem) => {
+    const nextActive = !party.isActive;
     setTogglingId(party.id);
     startToggle(async () => {
       const result = isSupplier
         ? await toggleSupplierActiveAction(party.id, nextActive)
         : await toggleCustomerActiveAction(party.id, nextActive);
       setTogglingId(null);
+      setConfirmDeactivate(null);
       if (result.error) {
         toast.error(result.error);
         return;
@@ -138,6 +136,21 @@ export function PartiesTable({
       );
       router.refresh();
     });
+  };
+
+  const handleToggleActive = (party: PartyListItem) => {
+    const nextActive = !party.isActive;
+    if (!nextActive && !toDec(party.balance).isZero()) {
+      toast.error(
+        `বাকি/ব্যালেন্স শূন্য না হলে ${title} নিষ্ক্রিয় করা যাবে না`,
+      );
+      return;
+    }
+    if (!nextActive) {
+      setConfirmDeactivate(party);
+      return;
+    }
+    executeToggleActive(party);
   };
 
   const columns = useMemo<ColumnDef<typeof features, PartyListItem>[]>(
@@ -462,6 +475,20 @@ export function PartiesTable({
         }}
         partyType={partyType}
         partyId={paymentPartyId}
+      />
+
+      <ConfirmDialog
+        open={Boolean(confirmDeactivate)}
+        onOpenChange={(open) => {
+          if (!open) setConfirmDeactivate(null);
+        }}
+        title={`${title} নিষ্ক্রিয় করবেন?`}
+        description={`"${confirmDeactivate?.name ?? ""}" নিষ্ক্রিয় করলে নতুন লেনদেনে দেখাবে না, তবে পুরানো লেজার ও ইতিহাস অক্ষত থাকবে।`}
+        confirmLabel="নিষ্ক্রিয় করুন"
+        loading={Boolean(togglingId)}
+        onConfirm={() => {
+          if (confirmDeactivate) executeToggleActive(confirmDeactivate);
+        }}
       />
     </div>
   );

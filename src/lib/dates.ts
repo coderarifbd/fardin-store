@@ -60,6 +60,35 @@ export function yearRange(year: number): DateRange {
   };
 }
 
+/**
+ * Computes a 12-month financial year starting on `startMonth` (1-12) of `startYear`.
+ * When startMonth = 1, this matches Jan 1 – Dec 31 of startYear.
+ * When startMonth = 7, e.g. 2026 => Jul 1, 2026 – Jun 30, 2027.
+ */
+export function fiscalYearRange(
+  startYear: number,
+  startMonth: number = 1,
+): DateRange {
+  const m =
+    Number.isInteger(startMonth) && startMonth >= 1 && startMonth <= 12
+      ? startMonth
+      : 1;
+  if (m === 1) {
+    return yearRange(startYear);
+  }
+  const startMm = String(m).padStart(2, "0");
+  const endYear = startYear + 1;
+  const endMonth = m - 1;
+  const endMm = String(endMonth).padStart(2, "0");
+  const lastDay = new Date(Date.UTC(endYear, endMonth, 0)).getUTCDate();
+  const endDd = String(lastDay).padStart(2, "0");
+
+  return {
+    start: fromZonedTime(`${startYear}-${startMm}-01T00:00:00.000`, DHAKA_TZ),
+    end: fromZonedTime(`${endYear}-${endMm}-${endDd}T23:59:59.999`, DHAKA_TZ),
+  };
+}
+
 export function formatDateBn(
   date: Date | string,
   options?: { withTime?: boolean },

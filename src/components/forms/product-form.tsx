@@ -41,6 +41,7 @@ import {
 interface ProductFormProps {
   mode: "create" | "edit";
   suggestedSku?: string;
+  defaultLowStock?: string;
   product?: ProductDetail;
   units: UnitListItem[];
   categories: CategoryListItem[];
@@ -50,6 +51,7 @@ interface ProductFormProps {
 export function ProductForm({
   mode,
   suggestedSku,
+  defaultLowStock,
   product,
   units,
   categories,
@@ -117,7 +119,7 @@ export function ProductForm({
       categoryId: product?.categoryId ?? categories[0]?.id ?? "",
       brandId: product?.brandId ?? "",
       baseUnitId: defaultBaseUnitId,
-      minStock: product?.minStock ?? "0",
+      minStock: product?.minStock ?? defaultLowStock ?? "0",
       units: defaultUnits,
       hasOpeningStock: false,
       openingStock: undefined,

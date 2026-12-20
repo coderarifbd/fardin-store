@@ -16,6 +16,7 @@ async function PosContent() {
       initialCustomers={options.customers}
       accounts={options.accounts}
       allowNegativeStock={options.allowNegativeStock}
+      cashierMaxDiscountPct={options.cashierMaxDiscountPct}
       shop={shop}
     />
   );

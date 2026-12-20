@@ -16,7 +16,11 @@ export const proxy = auth((request) => {
   }
 
   if (!isLoggedIn) {
-    return NextResponse.redirect(new URL("/login", request.url));
+    const loginUrl = new URL("/login", request.url);
+    if (pathname !== "/") {
+      loginUrl.searchParams.set("expired", "1");
+    }
+    return NextResponse.redirect(loginUrl);
   }
 
   return NextResponse.next();

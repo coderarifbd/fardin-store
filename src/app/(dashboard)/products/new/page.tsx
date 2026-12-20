@@ -3,20 +3,23 @@ import { ProductForm } from "@/components/forms/product-form";
 import { requirePageRole } from "@/lib/auth-helpers";
 import { listBrands, listCategories, listUnits } from "@/lib/services/catalog";
 import { suggestNextSku } from "@/lib/services/product";
+import { getFullSettings } from "@/lib/services/setting";
 
 async function NewProductContent() {
   await requirePageRole("OWNER", "MANAGER");
-  const [suggestedSku, units, categories, brands] = await Promise.all([
+  const [suggestedSku, units, categories, brands, settings] = await Promise.all([
     suggestNextSku(),
     listUnits(),
     listCategories(),
     listBrands(),
+    getFullSettings(),
   ]);
 
   return (
     <ProductForm
       mode="create"
       suggestedSku={suggestedSku}
+      defaultLowStock={settings.defaultLowStock}
       units={units}
       categories={categories}
       brands={brands}

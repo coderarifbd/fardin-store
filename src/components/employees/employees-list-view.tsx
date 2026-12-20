@@ -24,6 +24,7 @@ import {
 } from "@/actions/employees";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   Card,
   CardContent,
@@ -180,9 +181,13 @@ export function EmployeesListView({
     });
   };
 
-  const handleToggleActive = (emp: EmployeeListItem) => {
+  const [confirmDeactivate, setConfirmDeactivate] =
+    useState<EmployeeListItem | null>(null);
+
+  const executeToggleActive = (emp: EmployeeListItem) => {
     startTransition(async () => {
       const res = await toggleEmployeeActiveAction(emp.id, !emp.isActive);
+      setConfirmDeactivate(null);
       if (res.error) {
         toast.error(res.error);
         return;
@@ -194,6 +199,14 @@ export function EmployeesListView({
       );
       router.refresh();
     });
+  };
+
+  const handleToggleActive = (emp: EmployeeListItem) => {
+    if (emp.isActive) {
+      setConfirmDeactivate(emp);
+      return;
+    }
+    executeToggleActive(emp);
   };
 
   const handleAdvanceSubmit = (e: React.FormEvent) => {
@@ -682,6 +695,20 @@ export function EmployeesListView({
           </form>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(confirmDeactivate)}
+        onOpenChange={(open) => {
+          if (!open) setConfirmDeactivate(null);
+        }}
+        title="কর্মচারী নিষ্ক্রিয় করবেন?"
+        description={`"${confirmDeactivate?.name ?? ""}" নিষ্ক্রিয় করলে দৈনিক হাজিরা ও নতুন বেতন শিটে দেখাবে না, তবে পূর্বের বেতন ও অগ্রিমের হিসাব সংরক্ষিত থাকবে।`}
+        confirmLabel="নিষ্ক্রিয় করুন"
+        loading={isPending}
+        onConfirm={() => {
+          if (confirmDeactivate) executeToggleActive(confirmDeactivate);
+        }}
+      />
     </div>
   );
 }

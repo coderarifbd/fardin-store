@@ -10,9 +10,11 @@ import { db } from "@/lib/db";
 import { DHAKA_TZ, dhakaNow, type DateRange } from "@/lib/dates";
 import {
   add,
+  div,
   mul,
   round2,
   sub,
+  toBanglaDigits,
   toDec,
   type DecimalInput,
 } from "@/lib/money";
@@ -87,6 +89,7 @@ export function computeSaleLines(params: {
   items: readonly RawSaleLineForCalc[];
   invoiceDiscount: DecimalInput;
   actorRole: Role;
+  cashierMaxDiscountPct?: DecimalInput;
 }): ComputedSaleSummary {
   if (params.items.length === 0) {
     throw new Error("কার্টে কমপক্ষে একটি প্রোডাক্ট যোগ করুন");
@@ -149,6 +152,29 @@ export function computeSaleLines(params: {
   }
 
   const total = round2(sub(subtotal, discount));
+
+  if (
+    params.actorRole === "CASHIER" &&
+    params.cashierMaxDiscountPct !== undefined
+  ) {
+    const maxPct = round2(params.cashierMaxDiscountPct);
+    const grossBeforeDiscounts = round2(
+      lines.reduce(
+        (acc, l) => add(acc, round2(mul(l.qty, l.unitPrice))),
+        new Decimal(0),
+      ),
+    );
+    const totalDiscount = round2(sub(grossBeforeDiscounts, total));
+    if (grossBeforeDiscounts.gt(0) && totalDiscount.gt(0)) {
+      const actualPct = mul(div(totalDiscount, grossBeforeDiscounts), 100);
+      if (actualPct.gt(maxPct.plus("0.001"))) {
+        throw new Error(
+          `ক্যাশিয়ার সর্বোচ্চ ${toBanglaDigits(maxPct.toFixed(2))}% ছাড় দিতে পারবেন`,
+        );
+      }
+    }
+  }
+
   const costTotal = round2(
     lines.reduce((acc, l) => add(acc, l.costTotal), new Decimal(0)),
   );
@@ -329,7 +355,11 @@ export async function createSale(
   return prismaClient.$transaction(async (tx) => {
     const [setting, customer] = await Promise.all([
       tx.setting.findFirst({
-        select: { allowNegativeStock: true, invoicePrefix: true },
+        select: {
+          allowNegativeStock: true,
+          invoicePrefix: true,
+          cashierMaxDiscountPct: true,
+        },
       }),
       tx.customer.findUnique({
         where: { id: input.customerId },
@@ -399,6 +429,7 @@ export async function createSale(
       items: calcLines,
       invoiceDiscount: input.discount || "0",
       actorRole: actor.role,
+      cashierMaxDiscountPct: setting?.cashierMaxDiscountPct ?? 5,
     });
 
     // Load accounts for payments
@@ -844,6 +875,7 @@ export async function getPosOptions(): Promise<{
   customers: PosCustomerOption[];
   accounts: PosAccountOption[];
   allowNegativeStock: boolean;
+  cashierMaxDiscountPct: string;
 }> {
   const [products, topSoldGroups, customers, accounts, setting] =
     await Promise.all([
@@ -891,15 +923,26 @@ export async function getPosOptions(): Promise<{
         select: { id: true, name: true, type: true },
         orderBy: { name: "asc" },
       }),
-      db.setting.findFirst({ select: { allowNegativeStock: true } }),
+      db.setting.findFirst({
+        select: {
+          allowNegativeStock: true,
+          cashierMaxDiscountPct: true,
+          defaultSaleUnitMode: true,
+        },
+      }),
     ]);
+
+  const useBaseAsDefaultSale = setting?.defaultSaleUnitMode === "BASE_UNIT";
 
   const mappedProducts: PosProductOption[] = products.map((p) => {
     const stockDec = toDec(p.stockQty);
     const minDec = toDec(p.minStock);
     const basePu = p.productUnits.find((u) => u.unitId === p.baseUnitId);
-    const defaultSalePu =
-      p.productUnits.find((u) => u.isDefaultSale) ?? basePu ?? p.productUnits[0];
+    const defaultSalePu = useBaseAsDefaultSale
+      ? (basePu ?? p.productUnits[0])
+      : (p.productUnits.find((u) => u.isDefaultSale) ??
+        basePu ??
+        p.productUnits[0]);
 
     const units = p.productUnits.map((pu) => {
       const setPrice = computeSetUnitSalePrice(
@@ -915,7 +958,7 @@ export async function getPosOptions(): Promise<{
         allowFraction: pu.unit.allowFraction,
         salePrice: pu.salePrice ? pu.salePrice.toFixed(2) : null,
         computedSalePrice: setPrice ? setPrice.toFixed(2) : null,
-        isDefaultSale: pu.isDefaultSale,
+        isDefaultSale: pu.unitId === defaultSalePu?.unitId,
       };
     });
 
@@ -966,6 +1009,9 @@ export async function getPosOptions(): Promise<{
     })),
     accounts,
     allowNegativeStock: Boolean(setting?.allowNegativeStock),
+    cashierMaxDiscountPct: round2(
+      setting?.cashierMaxDiscountPct ?? 5,
+    ).toFixed(2),
   };
 }
 

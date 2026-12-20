@@ -98,6 +98,7 @@ interface PosTerminalProps {
   initialCustomers: PosCustomerOption[];
   accounts: PosAccountOption[];
   allowNegativeStock: boolean;
+  cashierMaxDiscountPct?: string;
   shop: ShopInfo;
 }
 
@@ -118,6 +119,7 @@ export function PosTerminal({
   initialCustomers,
   accounts,
   allowNegativeStock,
+  cashierMaxDiscountPct = "5.00",
   shop,
 }: PosTerminalProps) {
   const router = useRouter();
@@ -161,7 +163,9 @@ export function PosTerminal({
 
   const [completedSale, setCompletedSale] =
     useState<CreatedSaleMemoData | null>(null);
-  const [printMode, setPrintMode] = useState<MemoPrintMode>("thermal");
+  const [printMode, setPrintMode] = useState<MemoPrintMode>(
+    shop.defaultPrintSize === "a4" ? "a4" : "thermal",
+  );
 
   const productsById = useMemo(
     () => new Map(products.map((p) => [p.id, p])),
@@ -1114,6 +1118,11 @@ export function PosTerminal({
                     className="font-normal text-muted-foreground"
                   >
                     ইনভয়েস ছাড় (৳)
+                    {isCashier && (
+                      <span className="ml-1 text-[11px] text-amber-600 dark:text-amber-400">
+                        (সর্বোচ্চ {toBanglaDigits(cashierMaxDiscountPct)}%)
+                      </span>
+                    )}
                   </Label>
                   <Input
                     id="pos-inv-discount"
@@ -1333,7 +1342,7 @@ export function PosTerminal({
             <div className="grid w-full grid-cols-2 gap-2">
               <Button
                 type="button"
-                variant="outline"
+                variant={shop.defaultPrintSize === "80mm" ? "default" : "outline"}
                 onClick={() => triggerPrint("thermal")}
               >
                 <Printer className="mr-1.5 size-4" />
@@ -1341,7 +1350,7 @@ export function PosTerminal({
               </Button>
               <Button
                 type="button"
-                variant="outline"
+                variant={shop.defaultPrintSize === "a4" ? "default" : "outline"}
                 onClick={() => triggerPrint("a4")}
               >
                 <Printer className="mr-1.5 size-4" />
@@ -1350,6 +1359,7 @@ export function PosTerminal({
             </div>
             <Button
               type="button"
+              variant="secondary"
               className="w-full"
               onClick={() => {
                 setCompletedSale(null);

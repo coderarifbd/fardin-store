@@ -99,20 +99,25 @@ model User {
 }
 
 model Setting {
-  id                   String   @id @default(cuid())
-  shopName             String
-  address              String
-  phone                String
-  logoUrl              String?
-  invoicePrefix        String   @default("INV")
-  purchasePrefix       String   @default("PUR")
-  currency             String   @default("BDT")
-  allowNegativeStock   Boolean  @default(false)
-  fiscalYearStartMonth Int      @default(1)
-  cashierExpenseLimit  Decimal  @default(500) @db.Decimal(14, 2)
-  memoFooter           String?
-  createdAt            DateTime @default(now())
-  updatedAt            DateTime @updatedAt
+  id                     String   @id @default(cuid())
+  shopName               String
+  address                String
+  phone                  String
+  logoUrl                String?
+  invoicePrefix          String   @default("INV")
+  purchasePrefix         String   @default("PUR")
+  currency               String   @default("BDT")
+  allowNegativeStock     Boolean  @default(false)
+  fiscalYearStartMonth   Int      @default(1)
+  cashierExpenseLimit    Decimal  @default(500) @db.Decimal(14, 2)
+  cashierMaxDiscountPct  Decimal  @default(5) @db.Decimal(5, 2)
+  showBanglaDigitsOnMemo Boolean  @default(true)
+  defaultPrintSize       String   @default("80mm")
+  defaultSaleUnitMode    String   @default("PRODUCT_DEFAULT")
+  defaultLowStock        Decimal  @default(5) @db.Decimal(14, 3)
+  memoFooter             String?
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
 
   @@map("settings")
 }

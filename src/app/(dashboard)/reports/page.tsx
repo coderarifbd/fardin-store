@@ -10,9 +10,9 @@ import {
   dayRange,
   DHAKA_TZ,
   dhakaNow,
+  fiscalYearRange,
   formatDateBn,
   monthRange,
-  yearRange,
 } from "@/lib/dates";
 import { formatYearMonthBn } from "@/lib/employee-labels";
 import { toBanglaDigits } from "@/lib/money";
@@ -29,7 +29,7 @@ import {
   getStockValuation,
   getTrend,
 } from "@/lib/services/report";
-import { getShopInfo } from "@/lib/services/setting";
+import { getFullSettings, getShopInfo } from "@/lib/services/setting";
 
 const VALID_TABS = new Set<ReportTabKey>([
   "daily",
@@ -93,6 +93,12 @@ async function ReportsContent({ searchParams }: ReportsPageProps) {
   const monthYm = sp.month && ymRe.test(sp.month) ? sp.month : curYm;
   const yearStr = sp.year && yearRe.test(sp.year) ? sp.year : String(curYear);
 
+  const [shop, fullSettings] = await Promise.all([
+    getShopInfo(),
+    getFullSettings(),
+  ]);
+  const fiscalStartMonth = fullSettings.fiscalYearStartMonth;
+
   const hasCustom = Boolean(
     sp.from && sp.to && ymdRe.test(sp.from) && ymdRe.test(sp.to),
   );
@@ -125,12 +131,16 @@ async function ReportsContent({ searchParams }: ReportsPageProps) {
     toYmd = formatInTimeZone(r.end, DHAKA_TZ, "yyyy-MM-dd");
     rangeLabelBn = formatYearMonthBn(monthYm);
   } else if (tab === "yearly") {
-    const r = yearRange(Number(yearStr));
+    const yNum = Number(yearStr);
+    const r = fiscalYearRange(yNum, fiscalStartMonth);
     rangeStart = r.start;
     rangeEnd = r.end;
-    fromYmd = `${yearStr}-01-01`;
-    toYmd = `${yearStr}-12-31`;
-    rangeLabelBn = `${toBanglaDigits(yearStr)} সাল`;
+    fromYmd = formatInTimeZone(r.start, DHAKA_TZ, "yyyy-MM-dd");
+    toYmd = formatInTimeZone(r.end, DHAKA_TZ, "yyyy-MM-dd");
+    rangeLabelBn =
+      fiscalStartMonth === 1
+        ? `${toBanglaDigits(yearStr)} সাল`
+        : `${toBanglaDigits(String(yNum))}–${toBanglaDigits(String(yNum + 1))} অর্থবছর (${formatDateBn(fromYmd)} – ${formatDateBn(toYmd)})`;
   } else {
     const r = monthRange(curYear, curMonth);
     rangeStart = r.start;
@@ -154,8 +164,6 @@ async function ReportsContent({ searchParams }: ReportsPageProps) {
     exportParams.set("from", fromYmd);
     exportParams.set("to", toYmd);
   }
-
-  const shop = await getShopInfo();
 
   const payload: ReportsPayload = {
     tab,

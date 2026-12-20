@@ -23,6 +23,7 @@ import { toast } from "sonner";
 import { toggleProductActiveAction } from "@/actions/product";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { LinkButton } from "@/components/ui/link-button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -120,12 +121,16 @@ export function ProductsTable({
     router.push(buildUrl({ search: searchInput, page: 1 }));
   };
 
-  const handleToggleActive = (product: ProductListItem) => {
+  const [confirmDeactivate, setConfirmDeactivate] =
+    useState<ProductListItem | null>(null);
+
+  const executeToggleActive = (product: ProductListItem) => {
     const nextActive = !product.isActive;
     setTogglingId(product.id);
     startToggle(async () => {
       const result = await toggleProductActiveAction(product.id, nextActive);
       setTogglingId(null);
+      setConfirmDeactivate(null);
       if (result.error) {
         toast.error(result.error);
         return;
@@ -137,6 +142,14 @@ export function ProductsTable({
       );
       router.refresh();
     });
+  };
+
+  const handleToggleActive = (product: ProductListItem) => {
+    if (product.isActive) {
+      setConfirmDeactivate(product);
+      return;
+    }
+    executeToggleActive(product);
   };
 
   const columns = useMemo<ColumnDef<typeof features, ProductListItem>[]>(
@@ -523,6 +536,20 @@ export function ProductsTable({
           )}
         </CardContent>
       </Card>
+
+      <ConfirmDialog
+        open={Boolean(confirmDeactivate)}
+        onOpenChange={(open) => {
+          if (!open) setConfirmDeactivate(null);
+        }}
+        title="প্রোডাক্ট নিষ্ক্রিয় করবেন?"
+        description={`"${confirmDeactivate?.nameBn || confirmDeactivate?.name || ""}" নিষ্ক্রিয় করলে এটি নতুন বিক্রয় (POS) ও ক্রয়ে দেখাবে না, তবে পুরানো সব হিসাব ও স্টক ইতিহাস সংরক্ষিত থাকবে।`}
+        confirmLabel="নিষ্ক্রিয় করুন"
+        loading={Boolean(togglingId)}
+        onConfirm={() => {
+          if (confirmDeactivate) executeToggleActive(confirmDeactivate);
+        }}
+      />
     </div>
   );
 }

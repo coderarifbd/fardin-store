@@ -20,9 +20,13 @@ import { loginSchema, type LoginInput } from "@/lib/validations/auth";
 
 interface LoginFormProps {
   shopName: string;
+  sessionExpired?: boolean;
 }
 
-export function LoginForm({ shopName }: LoginFormProps) {
+export function LoginForm({
+  shopName,
+  sessionExpired = false,
+}: LoginFormProps) {
   const router = useRouter();
   const [showPassword, setShowPassword] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
@@ -69,6 +73,15 @@ export function LoginForm({ shopName }: LoginFormProps) {
 
       <CardContent>
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
+          {sessionExpired && !serverError && (
+            <div
+              role="status"
+              className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+            >
+              আপনার সেশন শেষ হয়ে গেছে। অনুগ্রহ করে আবার লগইন করুন।
+            </div>
+          )}
+
           {serverError && (
             <div
               role="alert"

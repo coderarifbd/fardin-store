@@ -4,17 +4,21 @@ import { LoginForm } from "@/components/forms/login-form";
 import { getCurrentUser } from "@/lib/auth-helpers";
 import { getShopName } from "@/lib/services/setting";
 
-async function LoginContent() {
-  const user = await getCurrentUser();
+interface LoginPageProps {
+  searchParams: Promise<{ expired?: string }>;
+}
+
+async function LoginContent({ searchParams }: LoginPageProps) {
+  const [user, sp] = await Promise.all([getCurrentUser(), searchParams]);
   if (user) {
     redirect("/");
   }
 
   const shopName = await getShopName();
-  return <LoginForm shopName={shopName} />;
+  return <LoginForm shopName={shopName} sessionExpired={sp.expired === "1"} />;
 }
 
-export default function LoginPage() {
+export default function LoginPage(props: LoginPageProps) {
   return (
     <main className="flex min-h-screen flex-1 items-center justify-center bg-muted/40 p-4">
       <Suspense
@@ -22,7 +26,7 @@ export default function LoginPage() {
           <div className="h-80 w-full max-w-sm animate-pulse rounded-xl border bg-card" />
         }
       >
-        <LoginContent />
+        <LoginContent searchParams={props.searchParams} />
       </Suspense>
     </main>
   );

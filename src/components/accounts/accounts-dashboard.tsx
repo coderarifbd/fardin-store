@@ -31,6 +31,7 @@ import {
 } from "@/actions/accounts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   Card,
   CardContent,
@@ -205,15 +206,14 @@ export function AccountsDashboard({
     });
   };
 
-  const handleToggleActive = (acc: AccountCardSummary) => {
-    const nextActive = !acc.isActive;
-    if (!nextActive && !round2(acc.balance).isZero()) {
-      toast.error("ব্যালেন্স শূন্য না হলে অ্যাকাউন্ট নিষ্ক্রিয় করা যাবে না");
-      return;
-    }
+  const [confirmDeactivate, setConfirmDeactivate] =
+    useState<AccountCardSummary | null>(null);
 
+  const executeToggleActive = (acc: AccountCardSummary) => {
+    const nextActive = !acc.isActive;
     startTransition(async () => {
       const res = await toggleAccountActiveAction(acc.id, nextActive);
+      setConfirmDeactivate(null);
       if (res.error) {
         toast.error(res.error);
         return;
@@ -225,6 +225,19 @@ export function AccountsDashboard({
       );
       router.refresh();
     });
+  };
+
+  const handleToggleActive = (acc: AccountCardSummary) => {
+    const nextActive = !acc.isActive;
+    if (!nextActive && !round2(acc.balance).isZero()) {
+      toast.error("ব্যালেন্স শূন্য না হলে অ্যাকাউন্ট নিষ্ক্রিয় করা যাবে না");
+      return;
+    }
+    if (!nextActive) {
+      setConfirmDeactivate(acc);
+      return;
+    }
+    executeToggleActive(acc);
   };
 
   const handleTransferSubmit = (e: React.FormEvent) => {
@@ -926,6 +939,20 @@ export function AccountsDashboard({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(confirmDeactivate)}
+        onOpenChange={(open) => {
+          if (!open) setConfirmDeactivate(null);
+        }}
+        title="অ্যাকাউন্ট নিষ্ক্রিয় করবেন?"
+        description={`"${confirmDeactivate?.name ?? ""}" নিষ্ক্রিয় করলে নতুন পেমেন্ট বা খরচে এটি নির্বাচন করা যাবে না, তবে পুরানো সব লেনদেন সংরক্ষিত থাকবে।`}
+        confirmLabel="নিষ্ক্রিয় করুন"
+        loading={isPending}
+        onConfirm={() => {
+          if (confirmDeactivate) executeToggleActive(confirmDeactivate);
+        }}
+      />
     </div>
   );
 }
