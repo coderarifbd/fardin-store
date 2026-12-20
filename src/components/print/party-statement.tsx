@@ -3,28 +3,19 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Banknote, Calendar, Printer } from "lucide-react";
+import { PrintDocument } from "@/components/print/print-document";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { LinkButton } from "@/components/ui/link-button";
 import {
   Card,
-  CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableFooter,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { LinkButton } from "@/components/ui/link-button";
 import { formatDateBn } from "@/lib/dates";
-import { formatBDT, toDec } from "@/lib/money";
+import { formatBDT, formatBDTBn, toBanglaDigits, toDec } from "@/lib/money";
 import type { PartyDetailData } from "@/lib/services/party";
 import type { ShopInfo } from "@/lib/services/setting";
 
@@ -67,42 +58,8 @@ export function PartyStatement({
     router.push(`${basePath}/${party.id}?${qs.toString()}`);
   };
 
-  const handlePrint = () => {
-    window.print();
-  };
-
   return (
-    <div className="space-y-6 print:space-y-4">
-      {/* A4 Print Header (visible only when printing) */}
-      <div className="hidden border-b pb-4 print:block">
-        <div className="text-center">
-          <h1 className="text-2xl font-bold">{shop.shopName}</h1>
-          {shop.address && <p className="text-sm">{shop.address}</p>}
-          {shop.phone && <p className="text-sm">ফোন: {shop.phone}</p>}
-          <p className="mt-2 text-base font-semibold underline underline-offset-4">
-            {partyLabel} হিসাব বিবরণী (Statement)
-          </p>
-        </div>
-
-        <div className="mt-4 flex items-start justify-between text-sm">
-          <div>
-            <p className="font-semibold">
-              {partyLabel}: {party.name}
-            </p>
-            {party.phone && <p>ফোন: {party.phone}</p>}
-            {party.address && <p>ঠিকানা: {party.address}</p>}
-          </div>
-          <div className="text-right">
-            <p>
-              সময়কাল: {formatDateBn(fromYmd)} – {formatDateBn(toYmd)}
-            </p>
-            <p className="font-semibold">
-              বর্তমান বাকি: {formatBDT(currentBalance)}
-            </p>
-          </div>
-        </div>
-      </div>
-
+    <div className="space-y-6 print:space-y-0">
       {/* Screen Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between print:hidden">
         <div className="flex items-center gap-2">
@@ -149,14 +106,18 @@ export function PartyStatement({
             </span>
           </span>
 
-          <Button type="button" variant="outline" onClick={handlePrint}>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => window.print()}
+          >
             <Printer className="mr-1.5 size-4" />
             প্রিন্ট (A4)
           </Button>
         </div>
       </div>
 
-      {/* Summary Cards (screen) */}
+      {/* Summary Cards (screen only) */}
       <div className="grid gap-4 sm:grid-cols-3 print:hidden">
         <Card>
           <CardHeader className="pb-2">
@@ -192,130 +153,154 @@ export function PartyStatement({
         </Card>
       </div>
 
-      {/* Ledger Card */}
-      <Card className="print:border-0 print:shadow-none">
-        <CardHeader className="pb-3 print:hidden">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <CardTitle className="text-base font-semibold">
-                লেজার বিবরণী
-              </CardTitle>
-              <CardDescription>
-                {formatDateBn(fromYmd)} থেকে {formatDateBn(toYmd)}
-              </CardDescription>
-            </div>
+      {/* Date Range Filter (screen only) */}
+      <form
+        onSubmit={handleDateSubmit}
+        className="mx-auto flex w-full max-w-[210mm] flex-wrap items-center justify-between gap-2 print:hidden"
+      >
+        <p className="text-sm font-medium text-muted-foreground">
+          লেজার সময়কাল: {formatDateBn(fromYmd)} – {formatDateBn(toYmd)}
+        </p>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Calendar className="size-4 text-muted-foreground" />
+          <Input
+            type="date"
+            value={from}
+            onChange={(e) => setFrom(e.target.value)}
+            className="w-36 bg-background"
+            aria-label="শুরুর তারিখ"
+          />
+          <span className="text-xs text-muted-foreground">থেকে</span>
+          <Input
+            type="date"
+            value={to}
+            onChange={(e) => setTo(e.target.value)}
+            className="w-36 bg-background"
+            aria-label="শেষ তারিখ"
+          />
+          <Button type="submit" size="sm" variant="secondary">
+            দেখুন
+          </Button>
+        </div>
+      </form>
 
-            <form
-              onSubmit={handleDateSubmit}
-              className="flex flex-wrap items-center gap-2"
-            >
-              <div className="flex items-center gap-1.5">
-                <Calendar className="size-4 text-muted-foreground" />
-                <Input
-                  type="date"
-                  value={from}
-                  onChange={(e) => setFrom(e.target.value)}
-                  className="w-36"
-                  aria-label="শুরুর তারিখ"
-                />
-                <span className="text-xs text-muted-foreground">থেকে</span>
-                <Input
-                  type="date"
-                  value={to}
-                  onChange={(e) => setTo(e.target.value)}
-                  className="w-36"
-                  aria-label="শেষ তারিখ"
-                />
-              </div>
-              <Button type="submit" size="sm" variant="secondary">
-                দেখুন
-              </Button>
-            </form>
+      {/* White Paper A4 Statement */}
+      <PrintDocument size="a4">
+        <div className="text-sm text-black">
+          <div className="border-b-2 border-black pb-3 text-center">
+            <h2 className="text-2xl font-bold">{shop.shopName}</h2>
+            {shop.address && <p className="text-sm">{shop.address}</p>}
+            {shop.phone && (
+              <p className="text-sm">ফোন: {toBanglaDigits(shop.phone)}</p>
+            )}
+            <p className="mt-2 text-base font-semibold underline underline-offset-4">
+              {partyLabel} হিসাব বিবরণী (Statement)
+            </p>
           </div>
-        </CardHeader>
 
-        <CardContent className="print:p-0">
+          <div className="my-4 flex flex-col justify-between gap-2 text-sm sm:flex-row sm:items-start">
+            <div className="space-y-0.5">
+              <p className="font-semibold">
+                {partyLabel}: {party.name}
+              </p>
+              {party.phone && (
+                <p>ফোন: {toBanglaDigits(party.phone)}</p>
+              )}
+              {party.address && <p>ঠিকানা: {party.address}</p>}
+            </div>
+            <div className="space-y-0.5 sm:text-right">
+              <p>
+                সময়কাল: {formatDateBn(fromYmd)} – {formatDateBn(toYmd)}
+              </p>
+              <p className="font-semibold">
+                বর্তমান বাকি: {formatBDTBn(currentBalance)}
+              </p>
+            </div>
+          </div>
+
           <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>তারিখ</TableHead>
-                  <TableHead>বিবরণ</TableHead>
-                  <TableHead className="text-right">{debitColLabel}</TableHead>
-                  <TableHead className="text-right">{creditColLabel}</TableHead>
-                  <TableHead className="text-right">চলমান ব্যালেন্স</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
+            <table className="w-full border-collapse border border-black text-sm">
+              <thead>
+                <tr className="border-b-2 border-black">
+                  <th className="border border-black px-2 py-1.5 text-left font-semibold">
+                    তারিখ
+                  </th>
+                  <th className="border border-black px-2 py-1.5 text-left font-semibold">
+                    বিবরণ
+                  </th>
+                  <th className="border border-black px-2 py-1.5 text-right font-semibold">
+                    {debitColLabel}
+                  </th>
+                  <th className="border border-black px-2 py-1.5 text-right font-semibold">
+                    {creditColLabel}
+                  </th>
+                  <th className="border border-black px-2 py-1.5 text-right font-semibold">
+                    চলমান ব্যালেন্স
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
                 {party.ledger.rows.map((row) => {
                   const debitDec = toDec(row.debit);
                   const creditDec = toDec(row.credit);
                   const runDec = toDec(row.runningBalance);
                   return (
-                    <TableRow
+                    <tr
                       key={row.id}
-                      className={row.isOpening ? "bg-muted/40 font-medium" : ""}
+                      className={row.isOpening ? "font-semibold" : ""}
                     >
-                      <TableCell className="whitespace-nowrap text-xs sm:text-sm">
+                      <td className="border border-black px-2 py-1.5 whitespace-nowrap">
                         {formatDateBn(row.date)}
-                      </TableCell>
-                      <TableCell className="text-sm">{row.description}</TableCell>
-                      <TableCell className="text-right font-mono text-xs sm:text-sm">
+                      </td>
+                      <td className="border border-black px-2 py-1.5">
+                        {row.description}
+                      </td>
+                      <td className="border border-black px-2 py-1.5 text-right whitespace-nowrap">
                         {row.isOpening || debitDec.isZero()
                           ? "—"
-                          : formatBDT(debitDec)}
-                      </TableCell>
-                      <TableCell className="text-right font-mono text-xs sm:text-sm">
+                          : formatBDTBn(debitDec)}
+                      </td>
+                      <td className="border border-black px-2 py-1.5 text-right whitespace-nowrap">
                         {row.isOpening || creditDec.isZero()
                           ? "—"
-                          : formatBDT(creditDec)}
-                      </TableCell>
-                      <TableCell
-                        className={
-                          runDec.gt(0)
-                            ? "text-right font-mono text-xs font-semibold text-destructive sm:text-sm print:text-black"
-                            : "text-right font-mono text-xs font-medium sm:text-sm"
-                        }
-                      >
-                        {formatBDT(runDec)}
-                      </TableCell>
-                    </TableRow>
+                          : formatBDTBn(creditDec)}
+                      </td>
+                      <td className="border border-black px-2 py-1.5 text-right font-medium whitespace-nowrap">
+                        {formatBDTBn(runDec)}
+                      </td>
+                    </tr>
                   );
                 })}
-              </TableBody>
-              <TableFooter>
-                <TableRow>
-                  <TableCell colSpan={2} className="font-semibold">
-                    সময়কালের মোট / সমাপনী ব্যালেন্স
-                  </TableCell>
-                  <TableCell className="text-right font-mono font-semibold">
-                    {formatBDT(party.ledger.totalDebit)}
-                  </TableCell>
-                  <TableCell className="text-right font-mono font-semibold">
-                    {formatBDT(party.ledger.totalCredit)}
-                  </TableCell>
-                  <TableCell
-                    className={
-                      closingBalance.gt(0)
-                        ? "text-right font-mono font-bold text-destructive print:text-black"
-                        : "text-right font-mono font-bold"
-                    }
+              </tbody>
+              <tfoot>
+                <tr className="border-t-2 border-black font-bold">
+                  <td
+                    colSpan={2}
+                    className="border border-black px-2 py-1.5 text-left"
                   >
-                    {formatBDT(closingBalance)}
-                  </TableCell>
-                </TableRow>
-              </TableFooter>
-            </Table>
+                    সময়কালের মোট / সমাপনী ব্যালেন্স
+                  </td>
+                  <td className="border border-black px-2 py-1.5 text-right whitespace-nowrap">
+                    {formatBDTBn(party.ledger.totalDebit)}
+                  </td>
+                  <td className="border border-black px-2 py-1.5 text-right whitespace-nowrap">
+                    {formatBDTBn(party.ledger.totalCredit)}
+                  </td>
+                  <td className="border border-black px-2 py-1.5 text-right whitespace-nowrap">
+                    {formatBDTBn(closingBalance)}
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
           </div>
-        </CardContent>
-      </Card>
 
-      {/* Print Footer */}
-      {shop.memoFooter && (
-        <p className="hidden border-t pt-3 text-center text-xs text-muted-foreground print:block">
-          {shop.memoFooter}
-        </p>
-      )}
+          {shop.memoFooter && (
+            <p className="mt-8 border-t border-black pt-2 text-center text-xs">
+              {shop.memoFooter}
+            </p>
+          )}
+        </div>
+      </PrintDocument>
     </div>
   );
 }

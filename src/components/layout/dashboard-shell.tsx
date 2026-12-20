@@ -125,7 +125,7 @@ export function DashboardShell({
   );
 
   return (
-    <div className="flex min-h-screen w-full bg-muted/30">
+    <div className="flex min-h-screen w-full bg-muted/30 print:block print:min-h-0 print:bg-white">
       {/* Desktop Sidebar */}
       <aside
         className={cn(
@@ -167,7 +167,7 @@ export function DashboardShell({
       </Sheet>
 
       {/* Main Content Area */}
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col print:block">
         {/* Top Bar */}
         <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b bg-background/95 px-3 backdrop-blur md:px-5 print:hidden">
           <div className="flex min-w-0 items-center gap-2">
@@ -241,7 +241,7 @@ export function DashboardShell({
           <span>{currentDateBn}</span>
         </div>
 
-        <main className="flex-1 p-4 md:p-6">{children}</main>
+        <main className="flex-1 p-4 md:p-6 print:p-0">{children}</main>
       </div>
     </div>
   );

@@ -131,14 +131,74 @@
 
 @media print {
   @page {
-    size: A4 portrait;
-    margin: 14mm;
+    size: A4;
+    margin: 0;
   }
 
+  html,
   body {
     background: #ffffff !important;
     color: #000000 !important;
-    -webkit-print-color-adjust: exact;
-    print-color-adjust: exact;
+    margin: 0 !important;
+    padding: 0 !important;
+    height: auto !important;
+    min-height: 0 !important;
+  }
+
+  /* Strip grey backgrounds, gradients, and shadows from all layout wrappers and children */
+  body * {
+    background-color: transparent !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+    color: #000000 !important;
+  }
+
+  /* Hide toasts, dialogs/sheets portals, and Next.js dev indicator */
+  nextjs-portal,
+  #__next-build-indicator,
+  [data-nextjs-toast],
+  [data-nextjs-dialog-overlay],
+  [data-sonner-toaster],
+  [data-sonner-toast],
+  section[aria-label*="Notifications"],
+  .toaster,
+  [role="dialog"],
+  [data-slot="dialog-overlay"],
+  [data-slot="dialog-content"],
+  [data-slot="dialog-portal"],
+  [data-slot="sheet-overlay"],
+  [data-slot="sheet-content"],
+  [data-slot="sheet-portal"],
+  .no-print {
+    display: none !important;
+  }
+
+  main {
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #ffffff !important;
+  }
+
+  .print-document {
+    display: block !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    margin: 0 !important;
+    max-width: none !important;
+  }
+
+  .print-document[data-print-size="a4"] {
+    width: 100% !important;
+    padding: 12mm !important;
+  }
+
+  .print-document[data-print-size="80mm"] {
+    width: 80mm !important;
+    margin: 0 auto !important;
+    padding: 3mm !important;
   }
 }

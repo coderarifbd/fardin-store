@@ -58,6 +58,7 @@ and daily / monthly / yearly income-expense reports.
 - Must work on mobile (375px wide) and on a laptop at the shop counter.
 - Every list: search, filters, pagination, empty state, loading state.
 - Errors shown in clear Bangla.
+- All print views use PrintDocument; printed output is always pure white background, black text, no browser header/footer.
 
 ## Working style
 - Work one phase at a time. Do only what the current prompt asks.

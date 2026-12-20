@@ -1,5 +1,6 @@
 "use client";
 
+import { PrintDocument } from "@/components/print/print-document";
 import { formatDateBn } from "@/lib/dates";
 import { formatBDTBn, toBanglaDigits, toDec } from "@/lib/money";
 import type { ShopInfo } from "@/lib/services/setting";
@@ -35,28 +36,25 @@ interface SaleMemoProps {
   sale: SaleMemoPayload;
   shop: ShopInfo;
   mode: MemoPrintMode;
+  printOnly?: boolean;
 }
 
-export function SaleMemo({ sale, shop, mode }: SaleMemoProps) {
+export function SaleMemo({
+  sale,
+  shop,
+  mode,
+  printOnly = false,
+}: SaleMemoProps) {
   const discountDec = toDec(sale.discount);
   const dueDec = toDec(sale.due);
   const changeDec = toDec(sale.change ?? "0");
 
   if (mode === "thermal") {
     return (
-      <div className="hidden print:block">
-        <style>{`
-          @media print {
-            @page {
-              size: 80mm auto;
-              margin: 3mm;
-            }
-          }
-        `}</style>
-
-        <div className="mx-auto w-[74mm] font-sans text-[11px] leading-snug text-black">
+      <PrintDocument size="80mm" printOnly={printOnly}>
+        <div className="font-sans text-[11px] leading-snug text-black">
           <div className="border-b border-dashed border-black pb-2 text-center">
-            <h1 className="text-base font-bold">{shop.shopName}</h1>
+            <h2 className="text-base font-bold">{shop.shopName}</h2>
             {shop.address && <p className="text-[10px]">{shop.address}</p>}
             {shop.phone && (
               <p className="text-[10px]">
@@ -65,7 +63,7 @@ export function SaleMemo({ sale, shop, mode }: SaleMemoProps) {
             )}
           </div>
 
-          <div className="border-b border-dashed border-black py-1.5 text-[10px] space-y-0.5">
+          <div className="space-y-0.5 border-b border-dashed border-black py-1.5 text-[10px]">
             <div className="flex justify-between">
               <span>মেমো নং:</span>
               <span className="font-mono font-semibold">{sale.invoiceNo}</span>
@@ -115,7 +113,7 @@ export function SaleMemo({ sale, shop, mode }: SaleMemoProps) {
             </tbody>
           </table>
 
-          <div className="border-t border-dashed border-black pt-1.5 text-[11px] space-y-0.5">
+          <div className="space-y-0.5 border-t border-dashed border-black pt-1.5 text-[11px]">
             <div className="flex justify-between">
               <span>সাবটোটাল:</span>
               <span>{formatBDTBn(sale.subtotal)}</span>
@@ -135,7 +133,7 @@ export function SaleMemo({ sale, shop, mode }: SaleMemoProps) {
               <span>{formatBDTBn(sale.paid)}</span>
             </div>
             {sale.payments.length > 1 && (
-              <div className="pl-2 text-[10px] space-y-0.5">
+              <div className="space-y-0.5 pl-2 text-[10px]">
                 {sale.payments.map((p, idx) => (
                   <div key={idx} className="flex justify-between">
                     <span>• {p.accountName}:</span>
@@ -158,30 +156,21 @@ export function SaleMemo({ sale, shop, mode }: SaleMemoProps) {
             )}
           </div>
 
-          <div className="mt-3 border-t border-dashed border-black pt-2 text-center text-[10px] space-y-1">
+          <div className="mt-3 space-y-1 border-t border-dashed border-black pt-2 text-center text-[10px]">
             {shop.memoFooter && <p>{shop.memoFooter}</p>}
             <p className="text-xs font-bold">ধন্যবাদ</p>
           </div>
         </div>
-      </div>
+      </PrintDocument>
     );
   }
 
   // A4 Memo
   return (
-    <div className="hidden print:block">
-      <style>{`
-        @media print {
-          @page {
-            size: A4 portrait;
-            margin: 14mm;
-          }
-        }
-      `}</style>
-
-      <div className="mx-auto text-sm text-black">
+    <PrintDocument size="a4" printOnly={printOnly}>
+      <div className="text-sm text-black">
         <div className="border-b-2 border-black pb-3 text-center">
-          <h1 className="text-2xl font-bold">{shop.shopName}</h1>
+          <h2 className="text-2xl font-bold">{shop.shopName}</h2>
           {shop.address && <p className="text-sm">{shop.address}</p>}
           {shop.phone && (
             <p className="text-sm">ফোন: {toBanglaDigits(shop.phone)}</p>
@@ -191,7 +180,7 @@ export function SaleMemo({ sale, shop, mode }: SaleMemoProps) {
           </p>
         </div>
 
-        <div className="my-4 flex items-start justify-between text-sm">
+        <div className="my-4 flex flex-col justify-between gap-2 text-sm sm:flex-row sm:items-start">
           <div className="space-y-0.5">
             <p className="font-semibold">ক্রেতা: {sale.customerName}</p>
             {sale.customerPhone && (
@@ -199,7 +188,7 @@ export function SaleMemo({ sale, shop, mode }: SaleMemoProps) {
             )}
             {sale.customerAddress && <p>ঠিকানা: {sale.customerAddress}</p>}
           </div>
-          <div className="space-y-0.5 text-right">
+          <div className="space-y-0.5 sm:text-right">
             <p className="font-mono font-semibold">
               মেমো নং: {sale.invoiceNo}
             </p>
@@ -208,50 +197,60 @@ export function SaleMemo({ sale, shop, mode }: SaleMemoProps) {
           </div>
         </div>
 
-        <table className="w-full border-collapse border border-black text-sm">
-          <thead>
-            <tr className="bg-zinc-100">
-              <th className="border border-black px-2 py-1.5 text-left">ক্রম</th>
-              <th className="border border-black px-2 py-1.5 text-left">
-                পণ্যের বিবরণ
-              </th>
-              <th className="border border-black px-2 py-1.5 text-right">
-                পরিমাণ
-              </th>
-              <th className="border border-black px-2 py-1.5 text-right">দর</th>
-              <th className="border border-black px-2 py-1.5 text-right">ছাড়</th>
-              <th className="border border-black px-2 py-1.5 text-right">মোট</th>
-            </tr>
-          </thead>
-          <tbody>
-            {sale.items.map((item, idx) => (
-              <tr key={idx}>
-                <td className="border border-black px-2 py-1.5">
-                  {toBanglaDigits(String(idx + 1))}
-                </td>
-                <td className="border border-black px-2 py-1.5">
-                  {item.productNameBn || item.productName}
-                </td>
-                <td className="border border-black px-2 py-1.5 text-right whitespace-nowrap">
-                  {toBanglaDigits(item.qty)} {item.unitNameBn}
-                </td>
-                <td className="border border-black px-2 py-1.5 text-right whitespace-nowrap">
-                  {formatBDTBn(item.unitPrice)}
-                </td>
-                <td className="border border-black px-2 py-1.5 text-right whitespace-nowrap">
-                  {toDec(item.discount).gt(0)
-                    ? formatBDTBn(item.discount)
-                    : "—"}
-                </td>
-                <td className="border border-black px-2 py-1.5 text-right font-medium whitespace-nowrap">
-                  {formatBDTBn(item.lineTotal)}
-                </td>
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse border border-black text-sm">
+            <thead>
+              <tr className="border-b-2 border-black">
+                <th className="border border-black px-2 py-1.5 text-left font-semibold">
+                  ক্রম
+                </th>
+                <th className="border border-black px-2 py-1.5 text-left font-semibold">
+                  পণ্যের বিবরণ
+                </th>
+                <th className="border border-black px-2 py-1.5 text-right font-semibold">
+                  পরিমাণ
+                </th>
+                <th className="border border-black px-2 py-1.5 text-right font-semibold">
+                  দর
+                </th>
+                <th className="border border-black px-2 py-1.5 text-right font-semibold">
+                  ছাড়
+                </th>
+                <th className="border border-black px-2 py-1.5 text-right font-semibold">
+                  মোট
+                </th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {sale.items.map((item, idx) => (
+                <tr key={idx}>
+                  <td className="border border-black px-2 py-1.5">
+                    {toBanglaDigits(String(idx + 1))}
+                  </td>
+                  <td className="border border-black px-2 py-1.5">
+                    {item.productNameBn || item.productName}
+                  </td>
+                  <td className="border border-black px-2 py-1.5 text-right whitespace-nowrap">
+                    {toBanglaDigits(item.qty)} {item.unitNameBn}
+                  </td>
+                  <td className="border border-black px-2 py-1.5 text-right whitespace-nowrap">
+                    {formatBDTBn(item.unitPrice)}
+                  </td>
+                  <td className="border border-black px-2 py-1.5 text-right whitespace-nowrap">
+                    {toDec(item.discount).gt(0)
+                      ? formatBDTBn(item.discount)
+                      : "—"}
+                  </td>
+                  <td className="border border-black px-2 py-1.5 text-right font-medium whitespace-nowrap">
+                    {formatBDTBn(item.lineTotal)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
 
-        <div className="mt-4 flex items-start justify-between">
+        <div className="mt-4 flex flex-col items-start justify-between gap-4 sm:flex-row">
           <div className="max-w-xs space-y-1 text-xs">
             {sale.payments.length > 0 && (
               <div>
@@ -266,7 +265,7 @@ export function SaleMemo({ sale, shop, mode }: SaleMemoProps) {
             {shop.memoFooter && <p className="pt-2">{shop.memoFooter}</p>}
           </div>
 
-          <div className="w-64 space-y-1 text-sm">
+          <div className="w-full space-y-1 text-sm sm:w-64">
             <div className="flex justify-between">
               <span>সাবটোটাল:</span>
               <span>{formatBDTBn(sale.subtotal)}</span>
@@ -310,6 +309,6 @@ export function SaleMemo({ sale, shop, mode }: SaleMemoProps) {
           </div>
         </div>
       </div>
-    </div>
+    </PrintDocument>
   );
 }

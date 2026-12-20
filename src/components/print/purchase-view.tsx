@@ -16,16 +16,9 @@ import {
   cancelPurchaseAction,
   postDraftPurchaseAction,
 } from "@/actions/purchase";
+import { PrintDocument } from "@/components/print/print-document";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { LinkButton } from "@/components/ui/link-button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -35,18 +28,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { LinkButton } from "@/components/ui/link-button";
 import { Textarea } from "@/components/ui/textarea";
 import type { DocStatus } from "@/generated/prisma/client";
 import { formatDateBn } from "@/lib/dates";
-import { formatBDT, toBanglaDigits, toDec } from "@/lib/money";
+import { formatBDTBn, toBanglaDigits, toDec } from "@/lib/money";
 import type { PurchaseDetailData } from "@/lib/services/purchase";
 import type { ShopInfo } from "@/lib/services/setting";
 
@@ -111,40 +97,8 @@ export function PurchaseView({ purchase, shop }: PurchaseViewProps) {
   };
 
   return (
-    <div className="space-y-6 print:space-y-4">
-      {/* A4 Print Header */}
-      <div className="hidden border-b pb-4 print:block">
-        <div className="text-center">
-          <h1 className="text-2xl font-bold">{shop.shopName}</h1>
-          {shop.address && <p className="text-sm">{shop.address}</p>}
-          {shop.phone && <p className="text-sm">ফোন: {shop.phone}</p>}
-          <p className="mt-2 text-base font-semibold underline underline-offset-4">
-            ক্রয় ভাউচার (Purchase Invoice)
-          </p>
-        </div>
-
-        <div className="mt-4 flex items-start justify-between text-sm">
-          <div>
-            <p className="font-semibold">সাপ্লায়ার: {purchase.supplierName}</p>
-            {purchase.supplierPhone && <p>ফোন: {purchase.supplierPhone}</p>}
-            {purchase.supplierAddress && (
-              <p>ঠিকানা: {purchase.supplierAddress}</p>
-            )}
-          </div>
-          <div className="text-right">
-            <p className="font-mono font-semibold">
-              ইনভয়েস: {purchase.invoiceNo}
-            </p>
-            {purchase.supplierMemoNo && (
-              <p>মেমো নং: {purchase.supplierMemoNo}</p>
-            )}
-            <p>তারিখ: {formatDateBn(purchase.date)}</p>
-            <p>স্ট্যাটাস: {STATUS_LABELS_BN[purchase.status]}</p>
-          </div>
-        </div>
-      </div>
-
-      {/* Screen Header */}
+    <div className="space-y-6 print:space-y-0">
+      {/* Screen Header & Action Bar */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between print:hidden">
         <div className="flex items-center gap-2">
           <LinkButton
@@ -235,179 +189,158 @@ export function PurchaseView({ purchase, shop }: PurchaseViewProps) {
         </div>
       </div>
 
-      {/* Info Cards (screen) */}
-      <div className="grid gap-4 md:grid-cols-2 print:hidden">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base">সাপ্লায়ার তথ্য</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-1 text-sm">
-            <p className="font-medium">
-              <Link
-                href={`/suppliers/${purchase.supplierId}`}
-                className="hover:underline"
-              >
-                {purchase.supplierName}
-              </Link>
+      {/* White Paper A4 Purchase Invoice */}
+      <PrintDocument size="a4">
+        <div className="text-sm text-black">
+          <div className="border-b-2 border-black pb-3 text-center">
+            <h2 className="text-2xl font-bold">{shop.shopName}</h2>
+            {shop.address && <p className="text-sm">{shop.address}</p>}
+            {shop.phone && (
+              <p className="text-sm">ফোন: {toBanglaDigits(shop.phone)}</p>
+            )}
+            <p className="mt-2 text-base font-semibold underline underline-offset-4">
+              ক্রয় ভাউচার (Purchase Invoice)
             </p>
-            <p className="text-muted-foreground">
-              ফোন: {purchase.supplierPhone ?? "—"}
-            </p>
-            <p className="text-muted-foreground">
-              ঠিকানা: {purchase.supplierAddress ?? "—"}
-            </p>
-          </CardContent>
-        </Card>
+          </div>
 
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base">ভাউচার তথ্য</CardTitle>
-          </CardHeader>
-          <CardContent className="grid grid-cols-2 gap-2 text-sm">
-            <div>
-              <p className="text-xs text-muted-foreground">তারিখ</p>
-              <p className="font-medium">{formatDateBn(purchase.date)}</p>
+          <div className="my-4 flex flex-col justify-between gap-2 text-sm sm:flex-row sm:items-start">
+            <div className="space-y-0.5">
+              <p className="font-semibold">
+                সাপ্লায়ার: {purchase.supplierName}
+              </p>
+              {purchase.supplierPhone && (
+                <p>ফোন: {toBanglaDigits(purchase.supplierPhone)}</p>
+              )}
+              {purchase.supplierAddress && (
+                <p>ঠিকানা: {purchase.supplierAddress}</p>
+              )}
             </div>
-            <div>
-              <p className="text-xs text-muted-foreground">মেমো নং</p>
-              <p className="font-medium">{purchase.supplierMemoNo ?? "—"}</p>
+            <div className="space-y-0.5 sm:text-right">
+              <p className="font-mono font-semibold">
+                ইনভয়েস: {purchase.invoiceNo}
+              </p>
+              {purchase.supplierMemoNo && (
+                <p>মেমো নং: {purchase.supplierMemoNo}</p>
+              )}
+              <p>তারিখ: {formatDateBn(purchase.date)}</p>
+              <p>স্ট্যাটাস: {STATUS_LABELS_BN[purchase.status]}</p>
+              {purchase.accountName && (
+                <p>পেমেন্ট অ্যাকাউন্ট: {purchase.accountName}</p>
+              )}
             </div>
-            <div>
-              <p className="text-xs text-muted-foreground">পেমেন্ট অ্যাকাউন্ট</p>
-              <p className="font-medium">{purchase.accountName ?? "—"}</p>
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground">তৈরি করেছেন</p>
-              <p className="font-medium">{purchase.createdByName}</p>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+          </div>
 
-      {/* Items Table */}
-      <Card className="print:border-0 print:shadow-none">
-        <CardHeader className="pb-3 print:hidden">
-          <CardTitle className="text-base">ক্রয়কৃত পণ্য</CardTitle>
-          <CardDescription>Purchase Line Items</CardDescription>
-        </CardHeader>
-        <CardContent className="print:p-0">
           <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>#</TableHead>
-                  <TableHead>প্রোডাক্ট</TableHead>
-                  <TableHead className="text-right">পরিমাণ</TableHead>
-                  <TableHead className="text-right">দর</TableHead>
-                  <TableHead className="text-right">মোট</TableHead>
-                  <TableHead className="text-right print:hidden">
+            <table className="w-full border-collapse border border-black text-sm">
+              <thead>
+                <tr className="border-b-2 border-black">
+                  <th className="border border-black px-2 py-1.5 text-left font-semibold">
+                    ক্রম
+                  </th>
+                  <th className="border border-black px-2 py-1.5 text-left font-semibold">
+                    প্রোডাক্ট
+                  </th>
+                  <th className="border border-black px-2 py-1.5 text-right font-semibold">
+                    পরিমাণ
+                  </th>
+                  <th className="border border-black px-2 py-1.5 text-right font-semibold">
+                    দর
+                  </th>
+                  <th className="border border-black px-2 py-1.5 text-right font-semibold">
+                    মোট
+                  </th>
+                  <th className="border border-black px-2 py-1.5 text-right font-semibold print:hidden">
                     বেস কস্ট
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
                 {purchase.items.map((item, idx) => (
-                  <TableRow key={item.id}>
-                    <TableCell className="text-xs text-muted-foreground">
+                  <tr key={item.id}>
+                    <td className="border border-black px-2 py-1.5">
                       {toBanglaDigits(String(idx + 1))}
-                    </TableCell>
-                    <TableCell>
+                    </td>
+                    <td className="border border-black px-2 py-1.5">
                       <div className="font-medium">
                         {item.productNameBn || item.productName}
                       </div>
-                      <div className="text-xs text-muted-foreground">
-                        {item.productSku} • ={" "}
-                        {toBanglaDigits(item.qtyBase)} {item.baseUnitNameBn}
+                      <div className="text-xs text-zinc-600 print:text-black">
+                        {item.productSku} • = {toBanglaDigits(item.qtyBase)}{" "}
+                        {item.baseUnitNameBn}
                       </div>
-                    </TableCell>
-                    <TableCell className="text-right whitespace-nowrap">
+                    </td>
+                    <td className="border border-black px-2 py-1.5 text-right whitespace-nowrap">
                       {toBanglaDigits(item.qty)} {item.unitNameBn}
-                    </TableCell>
-                    <TableCell className="text-right font-mono text-xs sm:text-sm">
-                      {formatBDT(item.unitPrice)}
-                    </TableCell>
-                    <TableCell className="text-right font-mono text-xs font-medium sm:text-sm">
-                      {formatBDT(item.lineTotal)}
-                    </TableCell>
-                    <TableCell className="text-right font-mono text-xs text-muted-foreground print:hidden">
-                      {formatBDT(item.costPerBase)}/{item.baseUnitNameBn}
-                    </TableCell>
-                  </TableRow>
+                    </td>
+                    <td className="border border-black px-2 py-1.5 text-right whitespace-nowrap">
+                      {formatBDTBn(item.unitPrice)}
+                    </td>
+                    <td className="border border-black px-2 py-1.5 text-right font-medium whitespace-nowrap">
+                      {formatBDTBn(item.lineTotal)}
+                    </td>
+                    <td className="border border-black px-2 py-1.5 text-right text-xs whitespace-nowrap print:hidden">
+                      {formatBDTBn(item.costPerBase)}/{item.baseUnitNameBn}
+                    </td>
+                  </tr>
                 ))}
-              </TableBody>
-            </Table>
+              </tbody>
+            </table>
           </div>
 
-          {/* Totals Summary */}
-          <div className="mt-4 flex flex-col gap-4 border-t pt-4 sm:flex-row sm:justify-between">
-            <div className="max-w-md space-y-1 text-sm">
+          <div className="mt-4 flex flex-col justify-between gap-4 sm:flex-row">
+            <div className="max-w-md space-y-1 text-xs">
               {purchase.note && (
                 <>
-                  <p className="text-xs font-medium text-muted-foreground">
-                    মন্তব্য
-                  </p>
+                  <p className="font-semibold">মন্তব্য:</p>
                   <p className="whitespace-pre-line">{purchase.note}</p>
                 </>
               )}
+              <p className="pt-2">তৈরি করেছেন: {purchase.createdByName}</p>
             </div>
 
-            <div className="w-full space-y-1.5 text-sm sm:w-72">
+            <div className="w-full space-y-1 text-sm sm:w-64">
               <div className="flex justify-between">
-                <span className="text-muted-foreground">সাবটোটাল</span>
-                <span className="font-mono">
-                  {formatBDT(purchase.subtotal)}
-                </span>
+                <span>সাবটোটাল:</span>
+                <span>{formatBDTBn(purchase.subtotal)}</span>
               </div>
               {!toDec(purchase.discount).isZero() && (
                 <div className="flex justify-between">
-                  <span className="text-muted-foreground">ছাড়</span>
-                  <span className="font-mono">
-                    -{formatBDT(purchase.discount)}
-                  </span>
+                  <span>ছাড়:</span>
+                  <span>-{formatBDTBn(purchase.discount)}</span>
                 </div>
               )}
               {!toDec(purchase.transportCost).isZero() && (
                 <div className="flex justify-between">
-                  <span className="text-muted-foreground">পরিবহন খরচ</span>
-                  <span className="font-mono">
-                    {formatBDT(purchase.transportCost)}
-                  </span>
+                  <span>পরিবহন খরচ:</span>
+                  <span>{formatBDTBn(purchase.transportCost)}</span>
                 </div>
               )}
-              <div className="flex justify-between border-t pt-1.5 text-base font-bold">
-                <span>সর্বমোট</span>
-                <span className="font-mono">{formatBDT(purchase.total)}</span>
+              <div className="flex justify-between border-t border-black pt-1 text-base font-bold">
+                <span>সর্বমোট:</span>
+                <span>{formatBDTBn(purchase.total)}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-muted-foreground">পরিশোধ</span>
-                <span className="font-mono">{formatBDT(purchase.paid)}</span>
+                <span>পরিশোধ:</span>
+                <span>{formatBDTBn(purchase.paid)}</span>
               </div>
-              <div className="flex justify-between text-base font-semibold">
-                <span>বাকি</span>
-                <span
-                  className={
-                    dueDec.gt(0) && purchase.status !== "CANCELLED"
-                      ? "font-mono text-destructive print:text-black"
-                      : "font-mono"
-                  }
-                >
-                  {formatBDT(dueDec)}
-                </span>
+              <div className="flex justify-between text-base font-bold">
+                <span>বাকি:</span>
+                <span>{formatBDTBn(dueDec)}</span>
               </div>
             </div>
           </div>
-        </CardContent>
-      </Card>
 
-      {shop.memoFooter && (
-        <p className="hidden border-t pt-3 text-center text-xs text-muted-foreground print:block">
-          {shop.memoFooter}
-        </p>
-      )}
+          {shop.memoFooter && (
+            <p className="mt-8 border-t border-black pt-2 text-center text-xs">
+              {shop.memoFooter}
+            </p>
+          )}
+        </div>
+      </PrintDocument>
 
       {/* Cancel Dialog */}
       <Dialog open={cancelOpen} onOpenChange={setCancelOpen}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="sm:max-w-md print:hidden">
           <DialogHeader>
             <DialogTitle>ক্রয় বাতিল করুন</DialogTitle>
             <DialogDescription>

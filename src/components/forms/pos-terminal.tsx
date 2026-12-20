@@ -1338,7 +1338,12 @@ export function PosTerminal({
 
       {/* Printable Memo Container */}
       {completedSale && (
-        <SaleMemo sale={completedSale} shop={shop} mode={printMode} />
+        <SaleMemo
+          sale={completedSale}
+          shop={shop}
+          mode={printMode}
+          printOnly
+        />
       )}
     </>
   );
