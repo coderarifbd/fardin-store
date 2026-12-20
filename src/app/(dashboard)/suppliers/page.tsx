@@ -7,7 +7,7 @@ interface SuppliersPageProps {
   searchParams: Promise<{
     q?: string;
     due?: string;
-    status?: string;
+    inactive?: string;
     page?: string;
   }>;
 }
@@ -18,14 +18,13 @@ async function SuppliersContent({ searchParams }: SuppliersPageProps) {
 
   const search = sp.q ?? "";
   const dueOnly = sp.due === "1";
-  const status =
-    sp.status === "active" || sp.status === "inactive" ? sp.status : "all";
+  const showInactive = sp.inactive === "1";
   const page = Math.max(1, Number(sp.page) || 1);
 
   const result = await listSuppliers({
     search,
     dueOnly,
-    status,
+    showInactive,
     page,
     pageSize: PARTIES_PAGE_SIZE,
   });
@@ -41,7 +40,7 @@ async function SuppliersContent({ searchParams }: SuppliersPageProps) {
       canAdd
       canEdit
       canSetOpeningBalance
-      initialFilters={{ search, dueOnly, status }}
+      initialFilters={{ search, dueOnly, showInactive }}
     />
   );
 }

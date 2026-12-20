@@ -31,7 +31,7 @@ export interface PartyListItem {
 export interface ListPartiesParams {
   search?: string;
   dueOnly?: boolean;
-  status?: "all" | "active" | "inactive";
+  showInactive?: boolean;
   page?: number;
   pageSize?: number;
 }
@@ -85,10 +85,8 @@ export async function listSuppliers(
     andConditions.push({ balance: { gt: 0 } });
   }
 
-  if (params.status === "active") {
+  if (!params.showInactive) {
     andConditions.push({ isActive: true });
-  } else if (params.status === "inactive") {
-    andConditions.push({ isActive: false });
   }
 
   const where: Prisma.SupplierWhereInput =
@@ -308,10 +306,8 @@ export async function listCustomers(
     andConditions.push({ balance: { gt: 0 } });
   }
 
-  if (params.status === "active") {
+  if (!params.showInactive) {
     andConditions.push({ isActive: true });
-  } else if (params.status === "inactive") {
-    andConditions.push({ isActive: false });
   }
 
   const where: Prisma.CustomerWhereInput = { AND: andConditions };
@@ -540,6 +536,32 @@ export async function updateCustomer(
         address: updated.address,
       },
     });
+  });
+}
+
+export async function searchActiveCustomers(query = "") {
+  const q = query.trim();
+  return db.customer.findMany({
+    where: {
+      isActive: true,
+      ...(q
+        ? {
+            OR: [
+              { name: { contains: q, mode: "insensitive" } },
+              { phone: { contains: q, mode: "insensitive" } },
+            ],
+          }
+        : {}),
+    },
+    select: {
+      id: true,
+      name: true,
+      phone: true,
+      isWalkIn: true,
+      balance: true,
+    },
+    orderBy: [{ isWalkIn: "desc" }, { name: "asc" }],
+    take: 25,
   });
 }
 

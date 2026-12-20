@@ -21,12 +21,6 @@ import { LinkButton } from "@/components/ui/link-button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-} from "@/components/ui/select";
-import {
   Table,
   TableBody,
   TableCell,
@@ -39,12 +33,6 @@ import { formatBDT, toBanglaDigits, toDec } from "@/lib/money";
 import type { PartyListItem } from "@/lib/services/party";
 
 const features = tableFeatures({});
-
-const STATUS_LABELS: Record<"all" | "active" | "inactive", string> = {
-  all: "সব স্ট্যাটাস",
-  active: "সক্রিয়",
-  inactive: "নিষ্ক্রিয়",
-};
 
 interface PartiesTableProps {
   partyType: "SUPPLIER" | "CUSTOMER";
@@ -59,7 +47,7 @@ interface PartiesTableProps {
   initialFilters: {
     search: string;
     dueOnly: boolean;
-    status: "all" | "active" | "inactive";
+    showInactive: boolean;
   };
 }
 
@@ -96,21 +84,21 @@ export function PartiesTable({
     overrides: Partial<{
       search: string;
       dueOnly: boolean;
-      status: "all" | "active" | "inactive";
+      showInactive: boolean;
       page: number;
     }>,
   ) => {
     const next = {
       search: overrides.search ?? initialFilters.search,
       dueOnly: overrides.dueOnly ?? initialFilters.dueOnly,
-      status: overrides.status ?? initialFilters.status,
+      showInactive: overrides.showInactive ?? initialFilters.showInactive,
       page: overrides.page ?? 1,
     };
 
     const qs = new URLSearchParams();
     if (next.search.trim()) qs.set("q", next.search.trim());
     if (next.dueOnly) qs.set("due", "1");
-    if (next.status !== "all") qs.set("status", next.status);
+    if (next.showInactive) qs.set("inactive", "1");
     if (next.page > 1) qs.set("page", String(next.page));
 
     const query = qs.toString();
@@ -338,28 +326,21 @@ export function PartiesTable({
                 শুধু বাকি আছে
               </Button>
 
-              <Select
-                value={initialFilters.status}
-                onValueChange={(val) => {
-                  if (val) {
-                    router.push(
-                      buildUrl({
-                        status: val as "all" | "active" | "inactive",
-                        page: 1,
-                      }),
-                    );
-                  }
-                }}
+              <Button
+                type="button"
+                variant={initialFilters.showInactive ? "secondary" : "outline"}
+                size="sm"
+                onClick={() =>
+                  router.push(
+                    buildUrl({
+                      showInactive: !initialFilters.showInactive,
+                      page: 1,
+                    }),
+                  )
+                }
               >
-                <SelectTrigger className="w-36">
-                  <span>{STATUS_LABELS[initialFilters.status]}</span>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">সব স্ট্যাটাস</SelectItem>
-                  <SelectItem value="active">সক্রিয়</SelectItem>
-                  <SelectItem value="inactive">নিষ্ক্রিয়</SelectItem>
-                </SelectContent>
-              </Select>
+                নিষ্ক্রিয় দেখান
+              </Button>
             </div>
           </div>
         </CardHeader>
