@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { connection } from "next/server";
 import { formatInTimeZone } from "date-fns-tz";
 import { PurchaseForm } from "@/components/forms/purchase-form";
 import { requirePageRole } from "@/lib/auth-helpers";
@@ -7,6 +8,7 @@ import { measurePageLoad } from "@/lib/perf";
 import { getPurchaseFormOptions } from "@/lib/services/purchase";
 
 async function NewPurchaseContent() {
+  await connection();
   await requirePageRole("OWNER", "MANAGER");
   const options = await measurePageLoad("/purchases/new", () =>
     getPurchaseFormOptions(),
@@ -15,6 +17,7 @@ async function NewPurchaseContent() {
 
   return (
     <PurchaseForm
+      key={crypto.randomUUID()}
       mode="create"
       todayYmd={todayYmd}
       initialSuppliers={options.suppliers}

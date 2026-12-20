@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Controller, useFieldArray, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -100,16 +100,8 @@ export function ProductForm({
       : [];
   }, [product, defaultBaseUnitId]);
 
-  const {
-    register,
-    control,
-    handleSubmit,
-    setValue,
-    getValues,
-    formState: { errors },
-  } = useForm<CreateProductInput>({
-    resolver: zodResolver(createProductSchema),
-    defaultValues: {
+  const buildInitialValues = useCallback(
+    (): CreateProductInput => ({
       name: product?.name ?? "",
       nameBn: product?.nameBn ?? "",
       barcode: product?.barcode ?? "",
@@ -120,8 +112,31 @@ export function ProductForm({
       units: defaultUnits,
       hasOpeningStock: false,
       openingStock: undefined,
-    },
+    }),
+    [product, categories, defaultBaseUnitId, defaultLowStock, defaultUnits],
+  );
+
+  const {
+    register,
+    control,
+    handleSubmit,
+    setValue,
+    getValues,
+    reset,
+    formState: { errors },
+  } = useForm<CreateProductInput>({
+    resolver: zodResolver(createProductSchema),
+    defaultValues: buildInitialValues(),
   });
+
+  // Ensure create mode ALWAYS opens completely clean even if Next.js 16 <Activity> restores a cached route
+  useEffect(() => {
+    if (mode !== "create") return;
+    reset(buildInitialValues());
+    return () => {
+      reset(buildInitialValues());
+    };
+  }, [mode, reset, buildInitialValues]);
 
   const { fields, append, remove, replace } = useFieldArray({
     control,
@@ -347,6 +362,7 @@ export function ProductForm({
         return;
       }
       toast.success("নতুন প্রোডাক্ট সফলভাবে তৈরি হয়েছে");
+      reset(buildInitialValues());
       router.push(result.id ? `/products/${result.id}` : "/products");
       router.refresh();
     });
@@ -355,7 +371,12 @@ export function ProductForm({
   const lockBaseUnit = Boolean(mode === "edit" && product?.hasStockMovements);
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-6" noValidate>
+    <form
+      onSubmit={handleSubmit(onSubmit)}
+      autoComplete="off"
+      className="space-y-6"
+      noValidate
+    >
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-2">
           <LinkButton
