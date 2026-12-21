@@ -10,6 +10,7 @@ import {
 } from "@tanstack/react-table";
 import {
   ChevronDown,
+  CopyCheck,
   Download,
   Eye,
   FolderTree,
@@ -23,6 +24,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { toggleProductActiveAction } from "@/actions/product";
+import { DuplicateCleanupDialog } from "@/components/products/duplicate-cleanup-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -64,6 +66,7 @@ interface ProductsTableProps {
   page: number;
   totalPages: number;
   canManage: boolean;
+  isOwner?: boolean;
   categories: CategoryListItem[];
   brands: BrandListItem[];
   initialFilters: {
@@ -87,12 +90,14 @@ export function ProductsTable({
   page,
   totalPages,
   canManage,
+  isOwner = false,
   categories,
   brands,
   initialFilters,
 }: ProductsTableProps) {
   const router = useRouter();
   const [searchInput, setSearchInput] = useState(initialFilters.search);
+  const [dupDialogOpen, setDupDialogOpen] = useState(false);
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [, startToggle] = useTransition();
 
@@ -387,6 +392,17 @@ export function ProductsTable({
                 <Ruler className="mr-1.5 size-4" />
                 ইউনিট
               </LinkButton>
+              {isOwner && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setDupDialogOpen(true)}
+                >
+                  <CopyCheck className="mr-1.5 size-4" />
+                  ডুপ্লিকেট চেক
+                </Button>
+              )}
               <DropdownMenu>
                 <DropdownMenuTrigger
                   render={<Button type="button" variant="outline" size="sm" />}
@@ -450,6 +466,12 @@ export function ProductsTable({
                     <Ruler className="mr-2 size-4" />
                     ইউনিট
                   </DropdownMenuItem>
+                  {isOwner && (
+                    <DropdownMenuItem onClick={() => setDupDialogOpen(true)}>
+                      <CopyCheck className="mr-2 size-4" />
+                      ডুপ্লিকেট চেক ও ক্লিনআপ
+                    </DropdownMenuItem>
+                  )}
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
                     nativeButton={false}
@@ -796,6 +818,13 @@ export function ProductsTable({
           )}
         </CardContent>
       </Card>
+
+      {isOwner && (
+        <DuplicateCleanupDialog
+          open={dupDialogOpen}
+          onOpenChange={setDupDialogOpen}
+        />
+      )}
 
       <ConfirmDialog
         open={Boolean(confirmDeactivate)}

@@ -971,3 +971,309 @@ export async function toggleProductActive(
     });
   });
 }
+
+export interface DuplicateProductCandidate {
+  id: string;
+  sku: string;
+  name: string;
+  nameBn: string | null;
+  categoryName: string;
+  brandName: string | null;
+  baseUnitNameBn: string;
+  stockQty: string;
+  isActive: boolean;
+  saleCount: number;
+  purchaseCount: number;
+  movementCount: number;
+  canDelete: boolean;
+  blockedReason: string | null;
+}
+
+export interface DuplicateProductGroup {
+  key: string;
+  keeper: DuplicateProductCandidate;
+  duplicates: DuplicateProductCandidate[];
+}
+
+export interface DuplicateProductsReport {
+  totalProducts: number;
+  groupCount: number;
+  totalDuplicateRows: number;
+  safeDeletableCount: number;
+  unsafeCount: number;
+  groups: DuplicateProductGroup[];
+}
+
+export interface CleanupDuplicatesResult {
+  deletedCount: number;
+  skippedCount: number;
+  deletedSkus: string[];
+}
+
+function normalizeDupText(value: string | null | undefined): string {
+  return (value ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+function parseSkuNumber(sku: string): number {
+  const m = /^P-(\d+)$/i.exec(sku.trim());
+  if (!m) return Number.MAX_SAFE_INTEGER;
+  const n = Number.parseInt(m[1], 10);
+  return Number.isFinite(n) ? n : Number.MAX_SAFE_INTEGER;
+}
+
+/**
+ * Finds duplicate products sharing the exact same normalized English name + brand.
+ * Picks the best original ("keeper") per group (most activity/stock, active, lowest SKU),
+ * and marks duplicate rows as safe to delete ONLY when stockQty === 0 and they have
+ * zero sales, zero purchases, and zero stock movements.
+ */
+export async function findDuplicateProducts(
+  prismaClient: typeof db = db,
+): Promise<DuplicateProductsReport> {
+  const products = await prismaClient.product.findMany({
+    select: {
+      id: true,
+      sku: true,
+      name: true,
+      nameBn: true,
+      stockQty: true,
+      isActive: true,
+      createdAt: true,
+      brand: { select: { name: true } },
+      category: { select: { name: true } },
+      baseUnit: { select: { nameBn: true } },
+      _count: {
+        select: {
+          saleItems: true,
+          purchaseItems: true,
+          stockMovements: true,
+        },
+      },
+    },
+    orderBy: [{ createdAt: "asc" }, { sku: "asc" }],
+  });
+
+  const byKey = new Map<string, typeof products>();
+  for (const p of products) {
+    const key = `${normalizeDupText(p.name)}||${normalizeDupText(p.brand?.name)}`;
+    const bucket = byKey.get(key) ?? [];
+    bucket.push(p);
+    byKey.set(key, bucket);
+  }
+
+  const groups: DuplicateProductGroup[] = [];
+  let totalDuplicateRows = 0;
+  let safeDeletableCount = 0;
+  let unsafeCount = 0;
+
+  const toCandidate = (
+    p: (typeof products)[number],
+    isKeeper: boolean,
+  ): DuplicateProductCandidate => {
+    const stockDec = toDec(p.stockQty);
+    const hasStock = !stockDec.isZero();
+    const saleCount = p._count.saleItems;
+    const purchaseCount = p._count.purchaseItems;
+    const movementCount = p._count.stockMovements;
+    const canDelete =
+      !isKeeper &&
+      !hasStock &&
+      saleCount === 0 &&
+      purchaseCount === 0 &&
+      movementCount === 0;
+
+    let blockedReason: string | null = null;
+    if (!isKeeper && !canDelete) {
+      const reasons: string[] = [];
+      if (hasStock) reasons.push("স্টক আছে");
+      if (saleCount > 0) reasons.push("বিক্রয় আছে");
+      if (purchaseCount > 0) reasons.push("ক্রয় আছে");
+      if (movementCount > 0 && !hasStock && saleCount === 0 && purchaseCount === 0) {
+        reasons.push("স্টক হিস্টরি আছে");
+      }
+      blockedReason =
+        reasons.length > 0
+          ? `${reasons.join(", ")} — ডিলিট করা যাবে না, নিষ্ক্রিয় করুন`
+          : "লেনদেন আছে — ডিলিট করা যাবে না";
+    }
+
+    return {
+      id: p.id,
+      sku: p.sku,
+      name: p.name,
+      nameBn: p.nameBn,
+      categoryName: p.category.name,
+      brandName: p.brand?.name ?? null,
+      baseUnitNameBn: p.baseUnit.nameBn,
+      stockQty: stockDec.toDecimalPlaces(3).toString(),
+      isActive: p.isActive,
+      saleCount,
+      purchaseCount,
+      movementCount,
+      canDelete,
+      blockedReason,
+    };
+  };
+
+  for (const [key, list] of byKey.entries()) {
+    if (list.length <= 1) continue;
+
+    const sorted = [...list].sort((a, b) => {
+      const aActivity =
+        a._count.saleItems +
+        a._count.purchaseItems +
+        a._count.stockMovements +
+        (toDec(a.stockQty).isZero() ? 0 : 1);
+      const bActivity =
+        b._count.saleItems +
+        b._count.purchaseItems +
+        b._count.stockMovements +
+        (toDec(b.stockQty).isZero() ? 0 : 1);
+      if (bActivity !== aActivity) return bActivity - aActivity;
+      if (a.isActive !== b.isActive) return a.isActive ? -1 : 1;
+      const numDiff = parseSkuNumber(a.sku) - parseSkuNumber(b.sku);
+      if (numDiff !== 0) return numDiff;
+      return a.createdAt.getTime() - b.createdAt.getTime();
+    });
+
+    const keeper = toCandidate(sorted[0]!, true);
+    const duplicates = sorted.slice(1).map((d) => toCandidate(d, false));
+
+    totalDuplicateRows += duplicates.length;
+    for (const d of duplicates) {
+      if (d.canDelete) safeDeletableCount += 1;
+      else unsafeCount += 1;
+    }
+
+    groups.push({ key, keeper, duplicates });
+  }
+
+  groups.sort((a, b) =>
+    (a.keeper.nameBn || a.keeper.name).localeCompare(
+      b.keeper.nameBn || b.keeper.name,
+      "bn",
+    ),
+  );
+
+  return {
+    totalProducts: products.length,
+    groupCount: groups.length,
+    totalDuplicateRows,
+    safeDeletableCount,
+    unsafeCount,
+    groups,
+  };
+}
+
+/**
+ * Permanently deletes selected duplicate products inside a single transaction.
+ * Re-verifies inside the transaction that each deleted product:
+ *  1. has zero stockQty, zero saleItems, zero purchaseItems, zero stockMovements;
+ *  2. still has at least one remaining copy with the same normalized name + brand
+ *     (so the last original product can NEVER be deleted).
+ */
+export async function cleanupDuplicateProducts(
+  productIds: readonly string[],
+  actorId: string,
+  prismaClient: typeof db = db,
+): Promise<CleanupDuplicatesResult> {
+  const uniqueIds = Array.from(
+    new Set(productIds.map((id) => id.trim()).filter(Boolean)),
+  );
+  if (uniqueIds.length === 0) {
+    throw new Error("ডিলিট করার জন্য কমপক্ষে একটি ডুপ্লিকেট প্রোডাক্ট নির্বাচন করুন");
+  }
+
+  return prismaClient.$transaction(
+    async (tx) => {
+      const requested = await tx.product.findMany({
+        where: {
+          id: { in: uniqueIds },
+          saleItems: { none: {} },
+          purchaseItems: { none: {} },
+          stockMovements: { none: {} },
+        },
+        select: {
+          id: true,
+          sku: true,
+          name: true,
+          stockQty: true,
+          brand: { select: { name: true } },
+        },
+      });
+
+      // Keep only zero-stock rows (using decimal.js), highest SKU number first
+      // so if multiple copies are submitted, newer duplicates are deleted and the oldest SKU is preserved.
+      const zeroStockCandidates = requested
+        .filter((p) => toDec(p.stockQty).isZero())
+        .sort((a, b) => parseSkuNumber(b.sku) - parseSkuNumber(a.sku));
+
+      if (zeroStockCandidates.length === 0) {
+        return {
+          deletedCount: 0,
+          skippedCount: uniqueIds.length,
+          deletedSkus: [],
+        };
+      }
+
+      // Verify at least one copy per (name + brand) key remains after deletion
+      const allProducts = await tx.product.findMany({
+        select: {
+          id: true,
+          name: true,
+          brand: { select: { name: true } },
+        },
+      });
+
+      const keyCounts = new Map<string, number>();
+      for (const p of allProducts) {
+        const key = `${normalizeDupText(p.name)}||${normalizeDupText(p.brand?.name)}`;
+        keyCounts.set(key, (keyCounts.get(key) ?? 0) + 1);
+      }
+
+      const verified: Array<{ id: string; sku: string }> = [];
+      for (const cand of zeroStockCandidates) {
+        const key = `${normalizeDupText(cand.name)}||${normalizeDupText(cand.brand?.name)}`;
+        const remaining = keyCounts.get(key) ?? 0;
+        if (remaining > 1) {
+          keyCounts.set(key, remaining - 1);
+          verified.push({ id: cand.id, sku: cand.sku });
+        }
+      }
+
+      if (verified.length === 0) {
+        return {
+          deletedCount: 0,
+          skippedCount: uniqueIds.length,
+          deletedSkus: [],
+        };
+      }
+
+      const verifiedIds = verified.map((v) => v.id);
+      await tx.productUnit.deleteMany({
+        where: { productId: { in: verifiedIds } },
+      });
+      const deleted = await tx.product.deleteMany({
+        where: { id: { in: verifiedIds } },
+      });
+
+      await writeAuditLog(tx, {
+        userId: actorId,
+        action: "CLEANUP_DUPLICATE_PRODUCTS",
+        entity: "Product",
+        entityId: `cleanup-${Date.now()}`,
+        after: {
+          deletedCount: deleted.count,
+          deletedSkus: verified.map((v) => v.sku),
+        },
+      });
+
+      return {
+        deletedCount: deleted.count,
+        skippedCount: uniqueIds.length - deleted.count,
+        deletedSkus: verified.map((v) => v.sku),
+      };
+    },
+    { maxWait: 20_000, timeout: 120_000 },
+  );
+}

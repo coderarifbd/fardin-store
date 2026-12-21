@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import type { db } from "@/lib/db";
 import {
+  cleanupDuplicateProducts,
   computeOpeningStock,
   createProduct,
+  findDuplicateProducts,
   formatProductSku,
   nextProductSku,
   resolveProductUnits,
@@ -397,5 +399,155 @@ describe("automatic server-side product SKU counter", () => {
     const skus = results.map((r) => r.sku).sort();
     expect(new Set(skus).size).toBe(5);
     expect(skus).toEqual(["P-0005", "P-0006", "P-0007", "P-0008", "P-0009"]);
+  });
+});
+
+describe("Duplicate product detection & safe cleanup", () => {
+  it("groups exact name+brand duplicates, keeps original with stock, blocks active duplicates, and ignores different brands", async () => {
+    const now = new Date("2026-12-20T00:00:00Z");
+    const mockRows = [
+      {
+        id: "id-1",
+        sku: "P-0001",
+        name: "Helogen LED Flashlight 100w Tin",
+        nameBn: "হ্যালোজেন এল এই এডি ফ্ল্যাশলাইট ১০০ ওয়াট - (টিন)",
+        stockQty: "12.000",
+        isActive: true,
+        createdAt: now,
+        brand: { name: "LOCAL" },
+        category: { name: "লাইট" },
+        baseUnit: { nameBn: "পিস" },
+        _count: { saleItems: 0, purchaseItems: 1, stockMovements: 1 },
+      },
+      {
+        id: "id-69",
+        sku: "P-0069",
+        name: "  helogen   led flashlight 100w tin ",
+        nameBn: "হ্যালোজেন এল এই এডি ফ্ল্যাশলাইট ১০০ ওয়াট - (টিন)",
+        stockQty: "0.000",
+        isActive: true,
+        createdAt: new Date("2026-12-21T00:00:00Z"),
+        brand: { name: "local" },
+        category: { name: "লাইট" },
+        baseUnit: { nameBn: "পিস" },
+        _count: { saleItems: 0, purchaseItems: 0, stockMovements: 0 },
+      },
+      {
+        id: "id-70",
+        sku: "P-0070",
+        name: "Helogen LED Flashlight 100w Tin",
+        nameBn: "হ্যালোজেন ফ্ল্যাশলাইট",
+        stockQty: "2.000",
+        isActive: true,
+        createdAt: new Date("2026-12-21T01:00:00Z"),
+        brand: { name: "LOCAL" },
+        category: { name: "লাইট" },
+        baseUnit: { nameBn: "পিস" },
+        _count: { saleItems: 1, purchaseItems: 0, stockMovements: 1 },
+      },
+      // Different brand with identical name must NOT be flagged as duplicate
+      {
+        id: "id-99",
+        sku: "P-0099",
+        name: "Helogen LED Flashlight 100w Tin",
+        nameBn: "সুপারস্টার ফ্ল্যাশলাইট",
+        stockQty: "0.000",
+        isActive: true,
+        createdAt: now,
+        brand: { name: "SUPERSTAR" },
+        category: { name: "লাইট" },
+        baseUnit: { nameBn: "পিস" },
+        _count: { saleItems: 0, purchaseItems: 0, stockMovements: 0 },
+      },
+    ];
+
+    const mockPrisma = {
+      product: {
+        findMany: vi.fn().mockResolvedValue(mockRows),
+      },
+    } as unknown as typeof db;
+
+    const report = await findDuplicateProducts(mockPrisma);
+    expect(report.totalProducts).toBe(4);
+    expect(report.groupCount).toBe(1);
+    expect(report.totalDuplicateRows).toBe(2);
+    expect(report.safeDeletableCount).toBe(1);
+    expect(report.unsafeCount).toBe(1);
+
+    const group = report.groups[0]!;
+    expect(group.keeper.sku).toBe("P-0001");
+    const p69 = group.duplicates.find((d) => d.sku === "P-0069")!;
+    const p70 = group.duplicates.find((d) => d.sku === "P-0070")!;
+    expect(p69.canDelete).toBe(true);
+    expect(p69.blockedReason).toBeNull();
+    expect(p70.canDelete).toBe(false);
+    expect(p70.blockedReason).toContain("স্টক আছে");
+  });
+
+  it("cleanupDuplicateProducts deletes only 0-stock/0-movement duplicates, preserves at least 1 copy, and writes audit log", async () => {
+    const dbProducts = [
+      {
+        id: "id-1",
+        sku: "P-0001",
+        name: "Helogen LED Flashlight 100w Tin",
+        stockQty: "0.000",
+        brand: { name: "LOCAL" },
+        hasActivity: false,
+      },
+      {
+        id: "id-69",
+        sku: "P-0069",
+        name: "Helogen LED Flashlight 100w Tin",
+        stockQty: "0.000",
+        brand: { name: "LOCAL" },
+        hasActivity: false,
+      },
+    ];
+
+    const deletedUnitWhere: string[][] = [];
+    const deletedProdWhere: string[][] = [];
+    const auditLogs: Array<{ action: string; after?: unknown }> = [];
+
+    const tx = {
+      product: {
+        findMany: vi.fn().mockImplementation(async (args?: { where?: { id?: { in?: string[] } } }) => {
+          if (args?.where?.id?.in) {
+            const set = new Set(args.where.id.in);
+            return dbProducts.filter((p) => set.has(p.id) && !p.hasActivity);
+          }
+          return dbProducts;
+        }),
+        deleteMany: vi.fn().mockImplementation(async ({ where }: { where: { id: { in: string[] } } }) => {
+          deletedProdWhere.push(where.id.in);
+          return { count: where.id.in.length };
+        }),
+      },
+      productUnit: {
+        deleteMany: vi.fn().mockImplementation(async ({ where }: { where: { productId: { in: string[] } } }) => {
+          deletedUnitWhere.push(where.productId.in);
+          return { count: where.productId.in.length };
+        }),
+      },
+      auditLog: {
+        create: vi.fn().mockImplementation(async ({ data }: { data: { action: string; after?: unknown } }) => {
+          auditLogs.push(data);
+          return data;
+        }),
+      },
+    };
+
+    const mockPrisma = {
+      $transaction: vi.fn(async (cb: (t: typeof tx) => Promise<unknown>) => cb(tx)),
+    } as unknown as typeof db;
+
+    // Even if someone passes BOTH copies, at least 1 original MUST be preserved!
+    const res = await cleanupDuplicateProducts(["id-69", "id-1"], "owner-1", mockPrisma);
+    expect(res.deletedCount).toBe(1);
+    expect(res.skippedCount).toBe(1);
+    expect(res.deletedSkus).toEqual(["P-0069"]);
+    expect(deletedUnitWhere).toEqual([["id-69"]]);
+    expect(deletedProdWhere).toEqual([["id-69"]]);
+    expect(auditLogs).toHaveLength(1);
+    expect(auditLogs[0]?.action).toBe("CLEANUP_DUPLICATE_PRODUCTS");
   });
 });

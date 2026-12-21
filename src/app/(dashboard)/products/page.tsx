@@ -54,6 +54,7 @@ async function ProductsContent({ searchParams }: ProductsPageProps) {
       page={result.page}
       totalPages={result.totalPages}
       canManage={user.role === "OWNER" || user.role === "MANAGER"}
+      isOwner={user.role === "OWNER"}
       categories={categories}
       brands={brands}
       initialFilters={{
