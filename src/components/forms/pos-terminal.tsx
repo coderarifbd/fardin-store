@@ -1368,7 +1368,7 @@ export function PosTerminal({
                 placeholder="পণ্য খুঁজুন…"
                 hintIcon={<ScanBarcode className="size-4" />}
                 hintTooltip="বারকোড স্ক্যান করে Enter চাপুন (F2)"
-                className="h-11 text-base"
+                className="h-10 text-sm"
                 autoFocus
               />
 

@@ -56,7 +56,7 @@ export function MobileFilterSheet({
         <Button
           type="button"
           variant="outline"
-          className="h-11 shrink-0 gap-1.5 px-3"
+          className="h-10 shrink-0 gap-1.5 px-3"
           onClick={() => setOpen(true)}
         >
           <SlidersHorizontal className="size-4" />

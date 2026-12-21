@@ -112,7 +112,7 @@ export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
           disabled={disabled}
           autoComplete="off"
           className={cn(
-            "h-11 pl-9 text-base font-normal placeholder:font-normal placeholder:text-muted-foreground md:h-9 md:text-sm",
+            "h-10 pl-9 text-sm font-normal placeholder:font-normal placeholder:text-muted-foreground md:h-9",
             rightPad,
             className,
           )}
