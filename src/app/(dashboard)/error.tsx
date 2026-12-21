@@ -23,9 +23,17 @@ export default function DashboardError({
     console.error("Dashboard error:", error);
   }, [error]);
 
+  const safeMessage =
+    error.message &&
+    !error.message.includes("__TURBOPACK__") &&
+    !error.message.includes("invocation in") &&
+    error.message.length < 220
+      ? error.message
+      : "নেটওয়ার্ক বা সার্ভার সমস্যার কারণে পেজটি দেখানো যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।";
+
   return (
     <div className="flex min-h-[60vh] items-center justify-center p-4">
-      <Card className="w-full max-w-md text-center">
+      <Card className="w-full max-w-md overflow-hidden text-center">
         <CardHeader className="space-y-2">
           <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-destructive/10 text-destructive">
             <AlertTriangle className="size-6" />
@@ -33,9 +41,8 @@ export default function DashboardError({
           <CardTitle className="text-lg font-bold">
             তথ্য লোড করতে সমস্যা হয়েছে
           </CardTitle>
-          <CardDescription>
-            {error.message ||
-              "নেটওয়ার্ক বা সার্ভার সমস্যার কারণে পেজটি দেখানো যায়নি।"}
+          <CardDescription className="break-words">
+            {safeMessage}
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-wrap justify-center gap-2">
