@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, Pencil } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -235,6 +236,69 @@ async function ProductDetailContent({ params }: ProductDetailPageProps) {
               </TableBody>
             </Table>
           </div>
+        </CardContent>
+      </Card>
+
+      {/* Price Change History */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">মূল্য পরিবর্তনের ইতিহাস</CardTitle>
+          <CardDescription>Sale Price Change History</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {product.priceHistory.length === 0 ? (
+            <div className="rounded-lg border border-dashed py-8 text-center text-sm text-muted-foreground">
+              এখনো কোনো বিক্রয় মূল্য পরিবর্তনের ইতিহাস নেই
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>তারিখ</TableHead>
+                    <TableHead>ইউনিট</TableHead>
+                    <TableHead className="text-right">পূর্বের মূল্য</TableHead>
+                    <TableHead className="text-right">নতুন মূল্য</TableHead>
+                    <TableHead>কে করেছেন</TableHead>
+                    <TableHead>উৎস</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {product.priceHistory.map((ph) => (
+                    <TableRow key={ph.id}>
+                      <TableCell className="whitespace-nowrap text-xs sm:text-sm">
+                        {formatDateBn(ph.date, { withTime: true })}
+                      </TableCell>
+                      <TableCell className="font-medium">
+                        {ph.unitNameBn}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums text-muted-foreground">
+                        {ph.oldPrice ? formatBDTBn(ph.oldPrice) : "—"}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums font-semibold">
+                        {ph.newPrice ? formatBDTBn(ph.newPrice) : "—"}
+                      </TableCell>
+                      <TableCell className="text-sm">
+                        {ph.changedByName}
+                      </TableCell>
+                      <TableCell className="text-xs sm:text-sm">
+                        {ph.sourceHref ? (
+                          <Link
+                            href={ph.sourceHref}
+                            className="font-medium text-primary underline-offset-2 hover:underline"
+                          >
+                            {ph.sourceLabel}
+                          </Link>
+                        ) : (
+                          <Badge variant="outline">{ph.sourceLabel}</Badge>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )}
         </CardContent>
       </Card>
 

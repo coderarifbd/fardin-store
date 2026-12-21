@@ -42,6 +42,12 @@ export const purchaseItemInputSchema = z.object({
     }, "দর ০ বা তার বেশি হতে হবে"),
 });
 
+export const salePriceUpdateInputSchema = z.object({
+  productId: z.string().min(1),
+  unitId: z.string().min(1),
+  salePrice: nonNegativeDecString,
+});
+
 export const purchaseInputSchema = z
   .object({
     supplierId: z.string().min(1, "সাপ্লায়ার নির্বাচন করুন"),
@@ -53,6 +59,7 @@ export const purchaseInputSchema = z
     items: z
       .array(purchaseItemInputSchema)
       .min(1, "কমপক্ষে একটি প্রোডাক্ট যোগ করুন"),
+    salePriceUpdates: z.array(salePriceUpdateInputSchema).optional(),
     discount: nonNegativeDecString,
     transportCost: nonNegativeDecString,
     paid: nonNegativeDecString,
@@ -123,6 +130,7 @@ export const editPostedPurchaseSchema = z
     items: z
       .array(purchaseItemInputSchema)
       .min(1, "কমপক্ষে একটি প্রোডাক্ট যোগ করুন"),
+    salePriceUpdates: z.array(salePriceUpdateInputSchema).optional(),
     discount: nonNegativeDecString,
     transportCost: nonNegativeDecString,
     paid: nonNegativeDecString,
@@ -183,6 +191,7 @@ export const editPostedPurchaseSchema = z
   });
 
 export type PurchaseItemInput = z.infer<typeof purchaseItemInputSchema>;
+export type SalePriceUpdateInput = z.infer<typeof salePriceUpdateInputSchema>;
 export type PurchaseInput = z.infer<typeof purchaseInputSchema>;
 export type CancelPurchaseInput = z.infer<typeof cancelPurchaseSchema>;
 export type EditPostedPurchaseInput = z.infer<typeof editPostedPurchaseSchema>;

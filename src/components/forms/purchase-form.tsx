@@ -1,16 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Decimal from "decimal.js";
 import {
   AlertTriangle,
   ArrowLeft,
   Check,
+  ChevronDown,
+  ChevronRight,
   ChevronsUpDown,
   Info,
   Loader2,
   Search,
+  Tag,
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -55,6 +58,7 @@ import {
 import {
   add,
   formatBDT,
+  formatBDTBn,
   mul,
   round2,
   sub,
@@ -62,6 +66,12 @@ import {
   toDec,
 } from "@/lib/money";
 import { syncPaidOnTotalChange } from "@/lib/paid-sync";
+import {
+  applyMarkupAndRound,
+  computeProfitPctOverCost,
+  computePurchaseLinesLandedCost,
+  computeUnitLandedCost,
+} from "@/lib/purchase-pricing";
 import { rankProductMatches } from "@/lib/search-utils";
 import type {
   PurchaseDetailData,
@@ -162,6 +172,15 @@ export function PurchaseForm({
       unitPrice: item.unitPrice,
     }));
   });
+
+  // Per-unit sale price edits keyed by `${productId}::${unitId}` (only changed/filled entries sent on POST)
+  const [salePriceOverrides, setSalePriceOverrides] = useState<
+    Record<string, string>
+  >({});
+  // Collapsible state per line key (undefined => auto-expanded if product has no sale price yet)
+  const [pricePanelOpen, setPricePanelOpen] = useState<Record<string, boolean>>(
+    {},
+  );
 
   // Keyboard-friendly smart product search (250ms debounce, max 20)
   const [productQuery, setProductQuery] = useState("");
@@ -435,6 +454,80 @@ export function PurchaseForm({
   );
   const totalStr = totalDec.toFixed(2);
 
+  // Live per-line landed costPerBase (including proportional discount & transport cost)
+  const lineLandedCosts = useMemo(() => {
+    return computePurchaseLinesLandedCost({
+      lines: lines.map((l) => {
+        const prod = productsById.get(l.productId);
+        const u = prod?.units.find((x) => x.unitId === l.unitId);
+        return {
+          qty: l.qty,
+          factor: u?.factor ?? "1",
+          unitPrice: l.unitPrice,
+        };
+      }),
+      discount,
+      transportCost,
+    });
+  }, [lines, productsById, discount, transportCost]);
+
+  const handleSalePriceChange = (
+    productId: string,
+    unitId: string,
+    value: string,
+  ) => {
+    setSalePriceOverrides((prev) => ({
+      ...prev,
+      [`${productId}::${unitId}`]: value,
+    }));
+  };
+
+  const handleApplyQuickMarkup = (
+    product: PurchaseFormProductOption,
+    costPerBase: Decimal,
+    markupPct: number,
+  ) => {
+    if (costPerBase.lte(0)) {
+      toast.error("আগে এই পণ্যের ক্রয় দর দিন");
+      return;
+    }
+    setSalePriceOverrides((prev) => {
+      const next = { ...prev };
+      for (const u of product.units) {
+        const unitLanded = computeUnitLandedCost(costPerBase, u.factor);
+        const suggested = applyMarkupAndRound(unitLanded, markupPct);
+        next[`${product.id}::${u.unitId}`] = suggested.toFixed(0);
+      }
+      return next;
+    });
+  };
+
+  const collectChangedSalePriceUpdates = () => {
+    const productIdsInLines = new Set(lines.map((l) => l.productId));
+    const updates: Array<{
+      productId: string;
+      unitId: string;
+      salePrice: string;
+    }> = [];
+
+    for (const pid of productIdsInLines) {
+      const product = productsById.get(pid);
+      if (!product) continue;
+      for (const u of product.units) {
+        const key = `${pid}::${u.unitId}`;
+        if (!(key in salePriceOverrides)) continue;
+        const raw = (salePriceOverrides[key] ?? "").trim();
+        if (!raw) continue;
+        const nextVal = round2(safeDec(raw)).toFixed(2);
+        const origVal = u.salePrice ? round2(u.salePrice).toFixed(2) : null;
+        if (nextVal !== origVal) {
+          updates.push({ productId: pid, unitId: u.unitId, salePrice: nextVal });
+        }
+      }
+    }
+    return updates;
+  };
+
   // Cap manually typed paid if grand total drops below it
   const [prevTotalStr, setPrevTotalStr] = useState(totalStr);
   if (totalStr !== prevTotalStr) {
@@ -523,6 +616,27 @@ export function PurchaseForm({
     if (isPostedEdit && editReason.trim().length < 2) {
       return "সংশোধনের কারণ লিখুন";
     }
+    if (targetStatus === "POSTED" || isPostedEdit) {
+      const productIdsInLines = new Set(lines.map((l) => l.productId));
+      for (const pid of productIdsInLines) {
+        const product = productsById.get(pid);
+        if (!product) continue;
+        for (const u of product.units) {
+          const key = `${pid}::${u.unitId}`;
+          if (!(key in salePriceOverrides)) continue;
+          const raw = (salePriceOverrides[key] ?? "").trim();
+          if (!raw) continue;
+          try {
+            const d = new Decimal(raw);
+            if (!d.isFinite() || d.lt(0)) {
+              return `"${product.nameBn || product.name}" (${u.nameBn}) এর বিক্রয় মূল্য সঠিক নয়`;
+            }
+          } catch {
+            return `"${product.nameBn || product.name}" (${u.nameBn}) এর বিক্রয় মূল্য সঠিক নয়`;
+          }
+        }
+      }
+    }
     return null;
   };
 
@@ -532,6 +646,11 @@ export function PurchaseForm({
       toast.error(err);
       return;
     }
+
+    const salePriceUpdates =
+      targetStatus === "POSTED" || isPostedEdit
+        ? collectChangedSalePriceUpdates()
+        : undefined;
 
     setSubmittingStatus(targetStatus);
     startTransition(async () => {
@@ -548,6 +667,7 @@ export function PurchaseForm({
                 qty: l.qty.trim(),
                 unitPrice: l.unitPrice.trim(),
               })),
+              salePriceUpdates,
               discount: discount.trim() || "0",
               transportCost: transportCost.trim() || "0",
               paid: paid.trim() || "0",
@@ -566,6 +686,7 @@ export function PurchaseForm({
                   qty: l.qty.trim(),
                   unitPrice: l.unitPrice.trim(),
                 })),
+                salePriceUpdates,
                 discount: discount.trim() || "0",
                 transportCost: transportCost.trim() || "0",
                 paid: paid.trim() || "0",
@@ -583,6 +704,7 @@ export function PurchaseForm({
                   qty: l.qty.trim(),
                   unitPrice: l.unitPrice.trim(),
                 })),
+                salePriceUpdates,
                 discount: discount.trim() || "0",
                 transportCost: transportCost.trim() || "0",
                 paid: paid.trim() || "0",
@@ -905,95 +1027,293 @@ export function PurchaseForm({
                       mul(safeDec(line.qty), safeDec(line.unitPrice)),
                     );
 
+                    const landedInfo = lineLandedCosts[index];
+                    const landedCostPerBase =
+                      landedInfo?.costPerBase ?? new Decimal(0);
+                    const hasNoSalePriceYet = product.units.every(
+                      (u) => !u.salePrice,
+                    );
+                    const isPriceOpen =
+                      pricePanelOpen[line.key] ?? hasNoSalePriceYet;
+
+                    const hasEditedPrice = product.units.some((u) => {
+                      const k = `${product.id}::${u.unitId}`;
+                      if (!(k in salePriceOverrides)) return false;
+                      const raw = (salePriceOverrides[k] ?? "").trim();
+                      if (!raw) return false;
+                      const orig = u.salePrice
+                        ? round2(u.salePrice).toFixed(2)
+                        : null;
+                      return round2(safeDec(raw)).toFixed(2) !== orig;
+                    });
+
                     return (
-                      <TableRow key={line.key}>
-                        <TableCell>
-                          <div className="font-medium">
-                            {product.nameBn || product.name}
-                          </div>
-                          <div className="mt-0.5 flex flex-wrap gap-x-2 text-xs text-muted-foreground">
-                            {basePreview && (
-                              <span className="font-medium text-primary">
-                                {basePreview}
-                              </span>
+                      <Fragment key={line.key}>
+                        <TableRow className="border-b-0">
+                          <TableCell>
+                            <div className="font-medium">
+                              {product.nameBn || product.name}
+                            </div>
+                            <div className="mt-0.5 flex flex-wrap gap-x-2 text-xs text-muted-foreground">
+                              {basePreview && (
+                                <span className="font-medium text-primary">
+                                  {basePreview}
+                                </span>
+                              )}
+                              <span>বর্তমান স্টক: {product.stockDisplay}</span>
+                            </div>
+                          </TableCell>
+
+                          <TableCell>
+                            <Select
+                              value={line.unitId}
+                              onValueChange={(val) => {
+                                if (val) handleLineUnitChange(index, val);
+                              }}
+                              disabled={isPending}
+                            >
+                              <SelectTrigger className="w-full">
+                                <span>{unit?.nameBn ?? "ইউনিট"}</span>
+                              </SelectTrigger>
+                              <SelectContent>
+                                {product.units.map((u) => (
+                                  <SelectItem key={u.unitId} value={u.unitId}>
+                                    {u.nameBn} ({u.name})
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </TableCell>
+
+                          <TableCell>
+                            <Input
+                              inputMode="decimal"
+                              value={line.qty}
+                              onChange={(e) =>
+                                handleLineChange(index, "qty", e.target.value)
+                              }
+                              disabled={isPending}
+                              aria-invalid={Boolean(qtyError)}
+                              className="h-8"
+                            />
+                            {qtyError && (
+                              <p className="mt-0.5 text-[11px] text-destructive">
+                                {qtyError}
+                              </p>
                             )}
-                            <span>বর্তমান স্টক: {product.stockDisplay}</span>
-                          </div>
-                        </TableCell>
+                          </TableCell>
 
-                        <TableCell>
-                          <Select
-                            value={line.unitId}
-                            onValueChange={(val) => {
-                              if (val) handleLineUnitChange(index, val);
-                            }}
-                            disabled={isPending}
-                          >
-                            <SelectTrigger className="w-full">
-                              <span>{unit?.nameBn ?? "ইউনিট"}</span>
-                            </SelectTrigger>
-                            <SelectContent>
-                              {product.units.map((u) => (
-                                <SelectItem key={u.unitId} value={u.unitId}>
-                                  {u.nameBn} ({u.name})
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </TableCell>
+                          <TableCell>
+                            <Input
+                              inputMode="decimal"
+                              value={line.unitPrice}
+                              onChange={(e) =>
+                                handleLineChange(
+                                  index,
+                                  "unitPrice",
+                                  e.target.value,
+                                )
+                              }
+                              placeholder="0.00"
+                              disabled={isPending}
+                              className="h-8"
+                            />
+                          </TableCell>
 
-                        <TableCell>
-                          <Input
-                            inputMode="decimal"
-                            value={line.qty}
-                            onChange={(e) =>
-                              handleLineChange(index, "qty", e.target.value)
-                            }
-                            disabled={isPending}
-                            aria-invalid={Boolean(qtyError)}
-                            className="h-8"
-                          />
-                          {qtyError && (
-                            <p className="mt-0.5 text-[11px] text-destructive">
-                              {qtyError}
-                            </p>
-                          )}
-                        </TableCell>
+                          <TableCell className="text-right tabular-nums text-sm font-medium">
+                            {formatBDT(lineTotal)}
+                          </TableCell>
 
-                        <TableCell>
-                          <Input
-                            inputMode="decimal"
-                            value={line.unitPrice}
-                            onChange={(e) =>
-                              handleLineChange(
-                                index,
-                                "unitPrice",
-                                e.target.value,
-                              )
-                            }
-                            placeholder="0.00"
-                            disabled={isPending}
-                            className="h-8"
-                          />
-                        </TableCell>
+                          <TableCell>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              onClick={() => handleRemoveLine(index)}
+                              disabled={isPending}
+                              aria-label="লাইন মুছুন"
+                            >
+                              <Trash2 className="size-4 text-destructive" />
+                            </Button>
+                          </TableCell>
+                        </TableRow>
 
-                        <TableCell className="text-right tabular-nums text-sm font-medium">
-                          {formatBDT(lineTotal)}
-                        </TableCell>
+                        {/* Compact collapsible Sale Price editor under each purchase line */}
+                        <TableRow className="bg-muted/20 hover:bg-muted/25">
+                          <TableCell colSpan={6} className="py-2 px-3">
+                            <div className="space-y-2">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPricePanelOpen((prev) => ({
+                                      ...prev,
+                                      [line.key]: !isPriceOpen,
+                                    }))
+                                  }
+                                  className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+                                >
+                                  {isPriceOpen ? (
+                                    <ChevronDown className="size-3.5" />
+                                  ) : (
+                                    <ChevronRight className="size-3.5" />
+                                  )}
+                                  <Tag className="size-3" />
+                                  <span>বিক্রয় মূল্য</span>
+                                  {hasNoSalePriceYet && !hasEditedPrice && (
+                                    <Badge
+                                      variant="outline"
+                                      className="h-4 border-amber-500 px-1.5 text-[10px] text-amber-700 dark:text-amber-400"
+                                    >
+                                      মূল্য সেট নেই
+                                    </Badge>
+                                  )}
+                                  {hasEditedPrice && (
+                                    <Badge
+                                      variant="secondary"
+                                      className="h-4 px-1.5 text-[10px]"
+                                    >
+                                      পরিবর্তিত
+                                    </Badge>
+                                  )}
+                                  {!isPriceOpen && !hasNoSalePriceYet && (
+                                    <span className="ml-1 text-[11px] font-normal text-muted-foreground tabular-nums">
+                                      (
+                                      {product.units
+                                        .map((u) => {
+                                          const k = `${product.id}::${u.unitId}`;
+                                          const v =
+                                            k in salePriceOverrides
+                                              ? salePriceOverrides[k]
+                                              : (u.salePrice ?? "");
+                                          return v
+                                            ? `${u.nameBn}: ${formatBDTBn(v)}`
+                                            : null;
+                                        })
+                                        .filter(Boolean)
+                                        .join(" · ")}
+                                      )
+                                    </span>
+                                  )}
+                                </button>
 
-                        <TableCell>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            onClick={() => handleRemoveLine(index)}
-                            disabled={isPending}
-                            aria-label="লাইন মুছুন"
-                          >
-                            <Trash2 className="size-4 text-destructive" />
-                          </Button>
-                        </TableCell>
-                      </TableRow>
+                                {isPriceOpen && (
+                                  <div className="flex flex-wrap items-center gap-1">
+                                    <span className="text-[11px] text-muted-foreground mr-0.5">
+                                      দ্রুত লাভ:
+                                    </span>
+                                    {[10, 15, 20].map((pct) => (
+                                      <Button
+                                        key={pct}
+                                        type="button"
+                                        variant="outline"
+                                        size="xs"
+                                        disabled={
+                                          isPending || landedCostPerBase.lte(0)
+                                        }
+                                        onClick={() =>
+                                          handleApplyQuickMarkup(
+                                            product,
+                                            landedCostPerBase,
+                                            pct,
+                                          )
+                                        }
+                                        className="h-6 px-2 text-[11px] tabular-nums"
+                                      >
+                                        +{toBanglaDigits(String(pct))}%
+                                      </Button>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+
+                              {isPriceOpen && (
+                                <div className="flex flex-wrap gap-3 pt-0.5">
+                                  {product.units.map((u) => {
+                                    const key = `${product.id}::${u.unitId}`;
+                                    const currentVal =
+                                      key in salePriceOverrides
+                                        ? (salePriceOverrides[key] ?? "")
+                                        : u.salePrice
+                                          ? toDec(u.salePrice).toString()
+                                          : "";
+                                    const unitLandedCost = computeUnitLandedCost(
+                                      landedCostPerBase,
+                                      u.factor,
+                                    );
+                                    const hasSaleInput =
+                                      currentVal.trim() !== "";
+                                    const saleDec = safeDec(currentVal);
+                                    const profitPct = hasSaleInput
+                                      ? computeProfitPctOverCost(
+                                          saleDec,
+                                          unitLandedCost,
+                                        )
+                                      : null;
+                                    const isBelowCost =
+                                      hasSaleInput &&
+                                      unitLandedCost.gt(0) &&
+                                      saleDec.lt(unitLandedCost);
+
+                                    return (
+                                      <div
+                                        key={u.unitId}
+                                        className="flex flex-wrap items-center gap-2 rounded-md border bg-background px-2.5 py-1.5 text-xs"
+                                      >
+                                        <span className="font-medium whitespace-nowrap">
+                                          {u.nameBn} ৳
+                                        </span>
+                                        <Input
+                                          inputMode="decimal"
+                                          value={currentVal}
+                                          onChange={(e) =>
+                                            handleSalePriceChange(
+                                              product.id,
+                                              u.unitId,
+                                              e.target.value,
+                                            )
+                                          }
+                                          placeholder="0"
+                                          disabled={isPending}
+                                          aria-label={`${product.nameBn || product.name} ${u.nameBn} বিক্রয় মূল্য`}
+                                          className="h-7 w-24 text-right tabular-nums text-xs"
+                                        />
+                                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] tabular-nums">
+                                          <span className="text-muted-foreground">
+                                            ক্রয়:{" "}
+                                            {formatBDTBn(unitLandedCost)}
+                                          </span>
+                                          {profitPct !== null && (
+                                            <span
+                                              className={
+                                                isBelowCost
+                                                  ? "font-medium text-destructive"
+                                                  : "font-medium text-emerald-700 dark:text-emerald-400"
+                                              }
+                                            >
+                                              · লাভ{" "}
+                                              {toBanglaDigits(
+                                                profitPct.toFixed(1),
+                                              )}
+                                              %
+                                            </span>
+                                          )}
+                                          {isBelowCost && (
+                                            <span className="inline-flex items-center gap-0.5 rounded bg-destructive/10 px-1.5 py-0.5 font-medium text-destructive">
+                                              <AlertTriangle className="size-3" />
+                                              ক্রয়মূল্যের চেয়ে কম
+                                            </span>
+                                          )}
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      </Fragment>
                     );
                   })}
                 </TableBody>

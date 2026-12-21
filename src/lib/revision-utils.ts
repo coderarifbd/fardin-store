@@ -11,6 +11,15 @@ export interface RevisionLineSnapshot {
   lineTotal: string;
 }
 
+export interface RevisionPriceChange {
+  productId: string;
+  productName: string;
+  unitId: string;
+  unitNameBn: string;
+  oldPrice: string | null;
+  newPrice: string;
+}
+
 export interface RevisionSnapshotData {
   partyName: string;
   dateYmd: string;
@@ -22,6 +31,7 @@ export interface RevisionSnapshotData {
   due: string;
   note: string | null;
   payments?: Array<{ accountName: string; amount: string }>;
+  priceChanges?: RevisionPriceChange[];
   lines: RevisionLineSnapshot[];
   changes: string[];
 }

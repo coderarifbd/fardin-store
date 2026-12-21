@@ -411,6 +411,17 @@ export interface ProductMovementItem {
   createdByName: string;
 }
 
+export interface ProductPriceHistoryItem {
+  id: string;
+  date: string;
+  unitNameBn: string;
+  oldPrice: string | null;
+  newPrice: string | null;
+  changedByName: string;
+  sourceLabel: string;
+  sourceHref: string | null;
+}
+
 export interface ProductDetail {
   id: string;
   sku: string;
@@ -434,30 +445,49 @@ export interface ProductDetail {
   hasStockMovements: boolean;
   units: ProductDetailUnit[];
   movements: ProductMovementItem[];
+  priceHistory: ProductPriceHistoryItem[];
 }
 
 export async function getProductDetail(
   id: string,
   role: Role,
 ): Promise<ProductDetail | null> {
-  const product = await db.product.findUnique({
-    where: { id },
-    include: {
-      category: { include: { parent: { select: { name: true } } } },
-      brand: { select: { id: true, name: true } },
-      baseUnit: true,
-      productUnits: {
-        include: { unit: true },
-        orderBy: [{ factor: "asc" }],
+  const [product, priceAuditRows] = await Promise.all([
+    db.product.findUnique({
+      where: { id },
+      include: {
+        category: { include: { parent: { select: { name: true } } } },
+        brand: { select: { id: true, name: true } },
+        baseUnit: true,
+        productUnits: {
+          include: { unit: true },
+          orderBy: [{ factor: "asc" }],
+        },
+        stockMovements: {
+          include: { createdBy: { select: { name: true } } },
+          orderBy: [{ date: "desc" }, { createdAt: "desc" }],
+          take: 50,
+        },
+        _count: { select: { stockMovements: true } },
       },
-      stockMovements: {
-        include: { createdBy: { select: { name: true } } },
-        orderBy: [{ date: "desc" }, { createdAt: "desc" }],
-        take: 50,
+    }),
+    db.auditLog.findMany({
+      where: {
+        entity: "Product",
+        entityId: id,
+        action: "বিক্রয় মূল্য পরিবর্তন",
       },
-      _count: { select: { stockMovements: true } },
-    },
-  });
+      select: {
+        id: true,
+        createdAt: true,
+        before: true,
+        after: true,
+        user: { select: { name: true } },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 50,
+    }),
+  ]);
 
   if (!product) {
     return null;
@@ -529,6 +559,47 @@ export async function getProductDetail(
       note: m.note,
       createdByName: m.createdBy.name,
     })),
+    priceHistory: priceAuditRows.map((row) => {
+      const beforeObj =
+        row.before && typeof row.before === "object"
+          ? (row.before as Record<string, unknown>)
+          : {};
+      const afterObj =
+        row.after && typeof row.after === "object"
+          ? (row.after as Record<string, unknown>)
+          : {};
+      const purchaseId =
+        typeof afterObj.purchaseId === "string" ? afterObj.purchaseId : null;
+      const invoiceNo =
+        typeof afterObj.invoiceNo === "string" ? afterObj.invoiceNo : null;
+      const sourceLabel =
+        typeof afterObj.sourceLabel === "string"
+          ? afterObj.sourceLabel
+          : invoiceNo
+            ? `ক্রয় ${invoiceNo}`
+            : "প্রোডাক্ট ফর্ম";
+      const unitNameBn =
+        typeof afterObj.unitNameBn === "string"
+          ? afterObj.unitNameBn
+          : typeof beforeObj.unitNameBn === "string"
+            ? beforeObj.unitNameBn
+            : product.baseUnit.nameBn;
+      const oldPrice =
+        typeof beforeObj.salePrice === "string" ? beforeObj.salePrice : null;
+      const newPrice =
+        typeof afterObj.salePrice === "string" ? afterObj.salePrice : null;
+
+      return {
+        id: row.id,
+        date: row.createdAt.toISOString(),
+        unitNameBn,
+        oldPrice,
+        newPrice,
+        changedByName: row.user.name,
+        sourceLabel,
+        sourceHref: purchaseId ? `/purchases/${purchaseId}` : null,
+      };
+    }),
   };
 }
 
@@ -758,7 +829,18 @@ export async function updateProduct(
       });
     }
 
+    const existingUnitByUnitId = new Map(
+      existing.productUnits.map((pu) => [pu.unitId, pu]),
+    );
+    const productDisplayName = updated.nameBn || updated.name;
+
     for (const u of resolvedUnits) {
+      const prevPu = existingUnitByUnitId.get(u.unitId);
+      const oldSale = prevPu?.salePrice
+        ? round2(prevPu.salePrice).toFixed(2)
+        : null;
+      const newSale = u.salePrice ? round2(u.salePrice).toFixed(2) : null;
+
       await tx.productUnit.upsert({
         where: {
           productId_unitId: {
@@ -768,7 +850,7 @@ export async function updateProduct(
         },
         update: {
           factor: u.factor.toFixed(6),
-          salePrice: u.salePrice ? u.salePrice.toFixed(2) : null,
+          salePrice: newSale,
           purchasePrice: u.purchasePrice ? u.purchasePrice.toFixed(2) : null,
           isDefaultSale: u.isDefaultSale,
           isDefaultPurchase: u.isDefaultPurchase,
@@ -777,12 +859,38 @@ export async function updateProduct(
           productId: input.id,
           unitId: u.unitId,
           factor: u.factor.toFixed(6),
-          salePrice: u.salePrice ? u.salePrice.toFixed(2) : null,
+          salePrice: newSale,
           purchasePrice: u.purchasePrice ? u.purchasePrice.toFixed(2) : null,
           isDefaultSale: u.isDefaultSale,
           isDefaultPurchase: u.isDefaultPurchase,
         },
       });
+
+      if (oldSale !== newSale && newSale !== null) {
+        const unitMeta = unitsMap.get(u.unitId);
+        await writeAuditLog(tx, {
+          userId: actorId,
+          action: "বিক্রয় মূল্য পরিবর্তন",
+          entity: "Product",
+          entityId: updated.id,
+          before: {
+            productId: updated.id,
+            productName: productDisplayName,
+            unitId: u.unitId,
+            unitNameBn: unitMeta?.nameBn ?? "",
+            salePrice: oldSale,
+          },
+          after: {
+            productId: updated.id,
+            productName: productDisplayName,
+            unitId: u.unitId,
+            unitNameBn: unitMeta?.nameBn ?? "",
+            salePrice: newSale,
+            source: "PRODUCT_FORM",
+            sourceLabel: "প্রোডাক্ট ফর্ম",
+          },
+        });
+      }
     }
 
     await writeAuditLog(tx, {

@@ -38,6 +38,7 @@ export async function createPurchaseAction(
     const result = await createPurchase(parsed.data, actor.id);
     revalidatePath("/purchases");
     revalidatePath("/products");
+    revalidatePath("/pos");
     revalidatePath("/suppliers");
     revalidatePath(`/suppliers/${parsed.data.supplierId}`);
     return { success: true, id: result.id, invoiceNo: result.invoiceNo };
@@ -66,6 +67,7 @@ export async function updateDraftPurchaseAction(
     revalidatePath("/purchases");
     revalidatePath(`/purchases/${id}`);
     revalidatePath("/products");
+    revalidatePath("/pos");
     revalidatePath("/suppliers");
     revalidatePath(`/suppliers/${parsed.data.supplierId}`);
     return { success: true, id: result.id, invoiceNo: result.invoiceNo };
@@ -89,6 +91,7 @@ export async function postDraftPurchaseAction(
     revalidatePath("/purchases");
     revalidatePath(`/purchases/${id}`);
     revalidatePath("/products");
+    revalidatePath("/pos");
     revalidatePath("/suppliers");
     return { success: true, id };
   } catch (error) {
@@ -112,6 +115,7 @@ export async function editPostedPurchaseAction(
     revalidatePath("/purchases");
     revalidatePath(`/purchases/${parsed.data.id}`);
     revalidatePath("/products");
+    revalidatePath("/pos");
     revalidatePath("/stock");
     revalidatePath("/suppliers");
     revalidatePath(`/suppliers/${parsed.data.supplierId}`);

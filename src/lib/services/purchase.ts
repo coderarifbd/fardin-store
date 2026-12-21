@@ -6,6 +6,7 @@ import { DHAKA_TZ, dhakaNow, type DateRange } from "@/lib/dates";
 import {
   add,
   div,
+  formatBDTBn,
   mul,
   round2,
   sub,
@@ -16,6 +17,7 @@ import {
   buildRevisionChanges,
   type RevisionHistoryEntry,
   type RevisionLineSnapshot,
+  type RevisionPriceChange,
   type RevisionSnapshotData,
 } from "@/lib/revision-utils";
 import { writeAuditLog } from "@/lib/services/audit";
@@ -29,9 +31,11 @@ import type {
   EditPostedPurchaseInput,
   PurchaseInput,
   PurchaseItemInput,
+  SalePriceUpdateInput,
 } from "@/lib/validations/purchase";
 
 export const PURCHASES_PAGE_SIZE = 25;
+export const SALE_PRICE_AUDIT_ACTION = "বিক্রয় মূল্য পরিবর্তন";
 
 export function purchaseActivePaymentRefType(revisionCount: number): string {
   return revisionCount <= 0 ? "PURCHASE" : `PURCHASE_AMEND_V${revisionCount}`;
@@ -326,6 +330,153 @@ async function resolveAndComputeLines(
   });
 }
 
+/**
+ * Updates ProductUnit.purchasePrice (for purchased units) and ProductUnit.salePrice
+ * (only for sale prices that actually changed) inside an active posting/amend transaction.
+ * Writes a "বিক্রয় মূল্য পরিবর্তন" audit log entry for every changed sale price.
+ */
+async function applyPurchasePriceUpdates(
+  tx: Prisma.TransactionClient,
+  params: {
+    purchaseId: string;
+    invoiceNo: string;
+    purchasedLines: readonly {
+      productId: string;
+      unitId: string;
+      unitPrice: DecimalInput;
+    }[];
+    salePriceUpdates?: readonly SalePriceUpdateInput[];
+    actorId: string;
+  },
+): Promise<RevisionPriceChange[]> {
+  if (!tx.productUnit || typeof tx.productUnit.findMany !== "function") {
+    return [];
+  }
+
+  // Deduplicate purchasePrice updates by productId::unitId (last line wins)
+  const purchasePriceMap = new Map<string, { productId: string; unitId: string; price: string }>();
+  for (const line of params.purchasedLines) {
+    const price = round2(line.unitPrice).toFixed(2);
+    purchasePriceMap.set(`${line.productId}::${line.unitId}`, {
+      productId: line.productId,
+      unitId: line.unitId,
+      price,
+    });
+  }
+
+  // Deduplicate salePrice updates by productId::unitId (ignore empty strings)
+  const salePriceMap = new Map<string, { productId: string; unitId: string; price: string }>();
+  for (const upd of params.salePriceUpdates ?? []) {
+    const raw = upd.salePrice?.trim() ?? "";
+    if (!raw) continue;
+    const price = round2(raw).toFixed(2);
+    salePriceMap.set(`${upd.productId}::${upd.unitId}`, {
+      productId: upd.productId,
+      unitId: upd.unitId,
+      price,
+    });
+  }
+
+  const touchedProductIds = Array.from(
+    new Set([
+      ...Array.from(purchasePriceMap.values()).map((x) => x.productId),
+      ...Array.from(salePriceMap.values()).map((x) => x.productId),
+    ]),
+  );
+  if (touchedProductIds.length === 0) return [];
+
+  const existingUnits = await tx.productUnit.findMany({
+    where: { productId: { in: touchedProductIds } },
+    select: {
+      id: true,
+      productId: true,
+      unitId: true,
+      purchasePrice: true,
+      salePrice: true,
+      product: { select: { name: true, nameBn: true } },
+      unit: { select: { nameBn: true } },
+    },
+  });
+
+  const existingByKey = new Map(
+    existingUnits.map((pu) => [`${pu.productId}::${pu.unitId}`, pu]),
+  );
+
+  const allKeys = Array.from(
+    new Set([...purchasePriceMap.keys(), ...salePriceMap.keys()]),
+  );
+
+  const priceChanges: RevisionPriceChange[] = [];
+
+  for (const key of allKeys) {
+    const pu = existingByKey.get(key);
+    if (!pu) continue;
+
+    const nextPurchase = purchasePriceMap.get(key)?.price;
+    const oldPurchase = pu.purchasePrice
+      ? round2(pu.purchasePrice).toFixed(2)
+      : null;
+    const purchaseChanged =
+      nextPurchase !== undefined && nextPurchase !== oldPurchase;
+
+    const nextSale = salePriceMap.get(key)?.price;
+    const oldSale = pu.salePrice ? round2(pu.salePrice).toFixed(2) : null;
+    const saleChanged = nextSale !== undefined && nextSale !== oldSale;
+
+    if (!purchaseChanged && !saleChanged) continue;
+
+    const updateData: { purchasePrice?: string; salePrice?: string } = {};
+    if (purchaseChanged) updateData.purchasePrice = nextPurchase;
+    if (saleChanged) updateData.salePrice = nextSale;
+
+    await tx.productUnit.update({
+      where: { id: pu.id },
+      data: updateData,
+    });
+
+    if (saleChanged) {
+      const productName = pu.product.nameBn || pu.product.name;
+      const unitNameBn = pu.unit.nameBn;
+
+      priceChanges.push({
+        productId: pu.productId,
+        productName,
+        unitId: pu.unitId,
+        unitNameBn,
+        oldPrice: oldSale,
+        newPrice: nextSale,
+      });
+
+      await writeAuditLog(tx, {
+        userId: params.actorId,
+        action: SALE_PRICE_AUDIT_ACTION,
+        entity: "Product",
+        entityId: pu.productId,
+        before: {
+          productId: pu.productId,
+          productName,
+          unitId: pu.unitId,
+          unitNameBn,
+          salePrice: oldSale,
+        },
+        after: {
+          productId: pu.productId,
+          productName,
+          unitId: pu.unitId,
+          unitNameBn,
+          salePrice: nextSale,
+          source: "PURCHASE",
+          sourceLabel: `ক্রয় ${params.invoiceNo}`,
+          purchaseId: params.purchaseId,
+          invoiceNo: params.invoiceNo,
+        },
+      });
+    }
+  }
+
+  return priceChanges;
+}
+
 async function applyPostingEffects(
   tx: Prisma.TransactionClient,
   params: {
@@ -338,9 +489,12 @@ async function applyPostingEffects(
     accountId: string | null;
     lines: readonly {
       productId: string;
+      unitId?: string;
+      unitPrice?: DecimalInput;
       qtyBase: DecimalInput;
       costPerBase: DecimalInput;
     }[];
+    salePriceUpdates?: readonly SalePriceUpdateInput[];
     actorId: string;
   },
 ) {
@@ -454,6 +608,26 @@ async function applyPostingEffects(
       data: { balance: nextSupplierBalance.toFixed(2) },
     });
   }
+
+  // Update ProductUnit.purchasePrice (for purchased units) and any changed salePrice
+  const purchasedLinesWithPrice = params.lines
+    .filter(
+      (l): l is typeof l & { unitId: string; unitPrice: DecimalInput } =>
+        Boolean(l.unitId) && l.unitPrice !== undefined,
+    )
+    .map((l) => ({
+      productId: l.productId,
+      unitId: l.unitId,
+      unitPrice: l.unitPrice,
+    }));
+
+  await applyPurchasePriceUpdates(tx, {
+    purchaseId: params.purchaseId,
+    invoiceNo: params.invoiceNo,
+    purchasedLines: purchasedLinesWithPrice,
+    salePriceUpdates: params.salePriceUpdates,
+    actorId: params.actorId,
+  });
 }
 
 export async function createPurchase(
@@ -534,6 +708,7 @@ export async function createPurchase(
         due,
         accountId,
         lines: computed.lines,
+        salePriceUpdates: input.salePriceUpdates,
         actorId,
       });
     }
@@ -640,6 +815,7 @@ export async function updateDraftPurchase(
         due,
         accountId,
         lines: computed.lines,
+        salePriceUpdates: input.salePriceUpdates,
         actorId,
       });
     }
@@ -717,6 +893,8 @@ export async function postDraftPurchase(
       accountId,
       lines: purchase.items.map((item) => ({
         productId: item.productId,
+        unitId: item.unitId,
+        unitPrice: item.unitPrice,
         qtyBase: item.qtyBase,
         costPerBase: item.costPerBase,
       })),
@@ -1327,6 +1505,19 @@ export async function editPostedPurchase(
       }
     }
 
+    // Step 5.5: Apply latest purchasePrice & any changed salePrice updates (never rolled back automatically)
+    const priceChanges = await applyPurchasePriceUpdates(tx, {
+      purchaseId: purchase.id,
+      invoiceNo: purchase.invoiceNo,
+      purchasedLines: computed.lines.map((l) => ({
+        productId: l.productId,
+        unitId: l.unitId,
+        unitPrice: l.unitPrice,
+      })),
+      salePriceUpdates: input.salePriceUpdates,
+      actorId,
+    });
+
     // Step 6: Save PurchaseRevision snapshot
     const oldDateYmd = formatInTimeZone(purchase.date, DHAKA_TZ, "yyyy-MM-dd");
     const newDateYmd = input.date;
@@ -1371,6 +1562,13 @@ export async function editPostedPurchase(
       newLines: newLineSnaps,
     });
 
+    for (const pc of priceChanges) {
+      const oldTxt = pc.oldPrice ? formatBDTBn(pc.oldPrice) : "নেই";
+      changes.push(
+        `বিক্রয় মূল্য: ${pc.productName} (${pc.unitNameBn}) ${oldTxt} → ${formatBDTBn(pc.newPrice)}`,
+      );
+    }
+
     const snapshot: RevisionSnapshotData = {
       partyName: purchase.supplier.name,
       dateYmd: oldDateYmd,
@@ -1385,6 +1583,7 @@ export async function editPostedPurchase(
         accountName: t.account.name,
         amount: t.amount.toFixed(2),
       })),
+      priceChanges: priceChanges.length > 0 ? priceChanges : undefined,
       lines: oldLineSnaps,
       changes,
     };
@@ -1796,6 +1995,7 @@ export interface PurchaseFormProductOption {
     nameBn: string;
     factor: string;
     allowFraction: boolean;
+    salePrice: string | null;
     purchasePrice: string | null;
     isDefaultPurchase: boolean;
   }>;
@@ -1847,6 +2047,7 @@ export async function getPurchaseFormOptions(): Promise<{
           select: {
             unitId: true,
             factor: true,
+            salePrice: true,
             purchasePrice: true,
             isDefaultPurchase: true,
             unit: {
@@ -1891,6 +2092,7 @@ export async function getPurchaseFormOptions(): Promise<{
         nameBn: pu.unit.nameBn,
         factor: toDec(pu.factor).toString(),
         allowFraction: pu.unit.allowFraction,
+        salePrice: pu.salePrice ? pu.salePrice.toFixed(2) : null,
         purchasePrice: pu.purchasePrice ? pu.purchasePrice.toFixed(2) : null,
         isDefaultPurchase: pu.isDefaultPurchase,
       })),
