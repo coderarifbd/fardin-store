@@ -3,6 +3,7 @@ import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import { db } from "@/lib/db";
 import { DHAKA_TZ, dhakaNow } from "@/lib/dates";
 import { add, round2, sub } from "@/lib/money";
+import { rankEntityMatches } from "@/lib/search-utils";
 import { writeAuditLog } from "@/lib/services/audit";
 import type {
   CreateEmployeeInput,
@@ -77,20 +78,23 @@ export async function listEmployees(options?: {
     }),
   ]);
 
-  const q = options?.search?.trim().toLowerCase() ?? "";
+  const q = options?.search?.trim() ?? "";
   let totalSalary = new Decimal(0);
   let totalAdvance = new Decimal(0);
 
-  const items: EmployeeListItem[] = employees
-    .filter((e) => {
-      if (!q) return true;
-      return (
-        e.name.toLowerCase().includes(q) ||
-        (e.phone && e.phone.toLowerCase().includes(q)) ||
-        (e.designation && e.designation.toLowerCase().includes(q))
-      );
-    })
-    .map((e) => {
+  const matchedEmployees = q
+    ? rankEntityMatches(
+        employees,
+        (e) => ({
+          primary: e.name,
+          code: e.phone,
+          secondary: [e.designation, e.address],
+        }),
+        q,
+      )
+    : employees;
+
+  const items: EmployeeListItem[] = matchedEmployees.map((e) => {
       const outstanding = e.advances.reduce((acc, adv) => {
         const rem = Decimal.max(0, round2(sub(adv.amount, adv.settledAmount)));
         return add(acc, rem);

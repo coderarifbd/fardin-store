@@ -14,10 +14,10 @@ import {
   Download,
   Eye,
   Loader2,
+  MoreHorizontal,
   Pencil,
   Plus,
   Power,
-  Search,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -33,11 +33,14 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { HighlightedText } from "@/components/ui/highlighted-text";
 import { LinkButton } from "@/components/ui/link-button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import { MobileFilterSheet } from "@/components/ui/mobile-filter-sheet";
+import { SearchInput } from "@/components/ui/search-input";
 import {
   Table,
   TableBody,
@@ -124,10 +127,19 @@ export function PartiesTable({
     return query ? `${basePath}?${query}` : basePath;
   };
 
-  const handleSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    router.push(buildUrl({ search: searchInput, page: 1 }));
-  };
+  const activeFilterCount =
+    (initialFilters.dueOnly ? 1 : 0) + (initialFilters.showInactive ? 1 : 0);
+
+  const exportEndpoint = isSupplier
+    ? "/api/export/suppliers"
+    : "/api/export/customers";
+  const filteredExportHref = (() => {
+    const qs = new URLSearchParams({ scope: "filtered" });
+    if (initialFilters.search.trim()) qs.set("q", initialFilters.search.trim());
+    if (initialFilters.dueOnly) qs.set("due", "1");
+    if (initialFilters.showInactive) qs.set("inactive", "1");
+    return `${exportEndpoint}?${qs.toString()}`;
+  })();
 
   const [confirmDeactivate, setConfirmDeactivate] =
     useState<PartyListItem | null>(null);
@@ -177,9 +189,12 @@ export function PartiesTable({
         cell: ({ row }) => (
           <Link
             href={`${basePath}/${row.original.id}`}
-            className="font-medium hover:underline"
+            className="font-medium hover:underline break-words"
           >
-            {row.original.name}
+            <HighlightedText
+              text={row.original.name}
+              query={initialFilters.search}
+            />
           </Link>
         ),
       },
@@ -188,7 +203,14 @@ export function PartiesTable({
         header: "ফোন নম্বর",
         cell: ({ row }) => (
           <span className="tabular-nums text-xs sm:text-sm">
-            {row.original.phone ?? "—"}
+            {row.original.phone ? (
+              <HighlightedText
+                text={row.original.phone}
+                query={initialFilters.search}
+              />
+            ) : (
+              "—"
+            )}
           </span>
         ),
       },
@@ -196,8 +218,15 @@ export function PartiesTable({
         id: "address",
         header: "ঠিকানা",
         cell: ({ row }) => (
-          <span className="text-sm text-muted-foreground">
-            {row.original.address ?? "—"}
+          <span className="text-sm text-muted-foreground break-words">
+            {row.original.address ? (
+              <HighlightedText
+                text={row.original.address}
+                query={initialFilters.search}
+              />
+            ) : (
+              "—"
+            )}
           </span>
         ),
       },
@@ -301,7 +330,7 @@ export function PartiesTable({
       },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [basePath, canEdit, togglingId],
+    [basePath, canEdit, togglingId, initialFilters.search],
   );
 
   const table = useTable({
@@ -314,58 +343,75 @@ export function PartiesTable({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
           <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
           <p className="text-sm text-muted-foreground">{subtitle}</p>
         </div>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="flex items-center gap-2">
           {canEdit && (
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={<Button type="button" variant="outline" />}
-              >
-                <Download className="mr-1.5 size-4" />
-                এক্সপোর্ট
-                <ChevronDown className="ml-1 size-3.5" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem
-                  nativeButton={false}
-                  render={
-                    <a
-                      href={`${isSupplier ? "/api/export/suppliers" : "/api/export/customers"}?scope=all`}
-                      download
-                    />
-                  }
-                >
-                  সব {title} (.xlsx)
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  nativeButton={false}
-                  render={
-                    <a
-                      href={(() => {
-                        const endpoint = isSupplier
-                          ? "/api/export/suppliers"
-                          : "/api/export/customers";
-                        const qs = new URLSearchParams({ scope: "filtered" });
-                        if (initialFilters.search.trim()) {
-                          qs.set("q", initialFilters.search.trim());
-                        }
-                        if (initialFilters.dueOnly) qs.set("due", "1");
-                        if (initialFilters.showInactive) qs.set("inactive", "1");
-                        return `${endpoint}?${qs.toString()}`;
-                      })()}
-                      download
-                    />
-                  }
-                >
-                  বর্তমান ফিল্টার (.xlsx)
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <>
+              <div className="hidden md:block">
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    render={<Button type="button" variant="outline" />}
+                  >
+                    <Download className="mr-1.5 size-4" />
+                    এক্সপোর্ট
+                    <ChevronDown className="ml-1 size-3.5" />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem
+                      nativeButton={false}
+                      render={<a href={`${exportEndpoint}?scope=all`} download />}
+                    >
+                      সব {title} (.xlsx)
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      nativeButton={false}
+                      render={<a href={filteredExportHref} download />}
+                    >
+                      বর্তমান ফিল্টার (.xlsx)
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+
+              <div className="md:hidden">
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    render={
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon"
+                        className="size-11"
+                        aria-label="অন্যান্য অপশন"
+                      />
+                    }
+                  >
+                    <MoreHorizontal className="size-5" />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-48">
+                    <DropdownMenuItem
+                      nativeButton={false}
+                      render={<a href={`${exportEndpoint}?scope=all`} download />}
+                    >
+                      <Download className="mr-2 size-4" />
+                      সব {title} (.xlsx)
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      nativeButton={false}
+                      render={<a href={filteredExportHref} download />}
+                    >
+                      <Download className="mr-2 size-4" />
+                      বর্তমান ফিল্টার (.xlsx)
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+            </>
           )}
 
           {canAdd && (
@@ -374,7 +420,7 @@ export function PartiesTable({
                 setEditing(null);
                 setDialogOpen(true);
               }}
-              className="w-full sm:w-auto"
+              className="h-11 md:h-9"
             >
               <Plus className="mr-1.5 size-4" />
               নতুন {title}
@@ -385,31 +431,45 @@ export function PartiesTable({
 
       <Card>
         <CardHeader className="pb-3">
-          <CardTitle className="text-base font-semibold">
-            {title} তালিকা ({toBanglaDigits(String(total))})
+          <CardTitle className="flex items-center justify-between gap-2 text-base font-semibold">
+            <span>
+              {title} তালিকা ({toBanglaDigits(String(total))})
+            </span>
+            <span
+              className={
+                totalBalDec.gt(0)
+                  ? "text-xs font-bold whitespace-nowrap tabular-nums text-destructive md:hidden"
+                  : "text-xs font-semibold whitespace-nowrap tabular-nums text-muted-foreground md:hidden"
+              }
+            >
+              মোট: {formatBDT(totalBalDec)}
+            </span>
           </CardTitle>
 
-          <div className="mt-3 flex flex-col gap-2">
-            <form onSubmit={handleSearchSubmit} className="flex gap-2">
-              <div className="relative flex-1">
-                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  value={searchInput}
-                  onChange={(e) => setSearchInput(e.target.value)}
-                  placeholder="নাম বা ফোন নম্বর দিয়ে খুঁজুন..."
-                  className="pl-8"
-                />
-              </div>
-              <Button type="submit" variant="secondary">
-                খুঁজুন
-              </Button>
-            </form>
+          <div className="mt-3 flex items-center gap-2">
+            <SearchInput
+              value={searchInput}
+              onValueChange={setSearchInput}
+              onDebouncedChange={(next) => {
+                router.replace(buildUrl({ search: next, page: 1 }));
+              }}
+              placeholder="নাম বা ফোন…"
+              containerClassName="flex-1"
+            />
 
-            <div className="flex flex-wrap items-center gap-2">
+            <MobileFilterSheet
+              activeCount={activeFilterCount}
+              title={`${title} ফিল্টার`}
+              onReset={() => {
+                router.push(
+                  buildUrl({ dueOnly: false, showInactive: false, page: 1 }),
+                );
+              }}
+            >
               <Button
                 type="button"
                 variant={initialFilters.dueOnly ? "destructive" : "outline"}
-                size="sm"
+                className="h-11 w-full md:h-9 md:w-auto"
                 onClick={() =>
                   router.push(
                     buildUrl({ dueOnly: !initialFilters.dueOnly, page: 1 }),
@@ -422,7 +482,7 @@ export function PartiesTable({
               <Button
                 type="button"
                 variant={initialFilters.showInactive ? "secondary" : "outline"}
-                size="sm"
+                className="h-11 w-full md:h-9 md:w-auto"
                 onClick={() =>
                   router.push(
                     buildUrl({
@@ -434,64 +494,209 @@ export function PartiesTable({
               >
                 নিষ্ক্রিয় দেখান
               </Button>
-            </div>
+            </MobileFilterSheet>
           </div>
         </CardHeader>
 
         <CardContent>
           {items.length === 0 ? (
-            <div className="flex flex-col items-center justify-center rounded-lg border border-dashed py-12 text-center">
-              <p className="text-sm font-medium">কোনো {title} পাওয়া যায়নি</p>
+            <div className="flex flex-col items-center justify-center rounded-lg border border-dashed py-12 text-center px-4">
+              <p className="text-sm font-medium">
+                {initialFilters.search.trim()
+                  ? `কোনো ফলাফল নেই — “${initialFilters.search.trim()}”`
+                  : `কোনো ${title} পাওয়া যায়নি`}
+              </p>
               <p className="mt-1 text-xs text-muted-foreground">
                 ফিল্টার পরিবর্তন করুন অথবা নতুন {title} যোগ করুন।
               </p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  {table.getHeaderGroups().map((hg) => (
-                    <TableRow key={hg.id}>
-                      {hg.headers.map((header) => (
-                        <TableHead key={header.id}>
-                          {header.isPlaceholder ? null : (
-                            <table.FlexRender header={header} />
-                          )}
-                        </TableHead>
-                      ))}
-                    </TableRow>
-                  ))}
-                </TableHeader>
-                <TableBody>
-                  {table.getRowModel().rows.map((row) => (
-                    <TableRow key={row.id}>
-                      {row.getAllCells().map((cell) => (
-                        <TableCell key={cell.id}>
-                          <table.FlexRender cell={cell} />
-                        </TableCell>
-                      ))}
-                    </TableRow>
-                  ))}
-                </TableBody>
-                <TableFooter>
-                  <TableRow>
-                    <TableCell colSpan={3} className="font-semibold">
-                      {totalLabel}
-                    </TableCell>
-                    <TableCell
-                      className={
-                        totalBalDec.gt(0)
-                          ? "text-right font-bold text-destructive"
-                          : "text-right font-bold"
-                      }
+            <>
+              {/* Mobile Stacked Cards (< md) */}
+              <div className="space-y-2.5 md:hidden">
+                {items.map((p) => {
+                  const bal = toDec(p.balance);
+                  const hasDue = bal.gt(0);
+                  return (
+                    <div
+                      key={p.id}
+                      className="rounded-lg border bg-card p-3.5 space-y-2"
                     >
-                      {formatBDT(totalBalDec)}
-                    </TableCell>
-                    <TableCell colSpan={2} />
-                  </TableRow>
-                </TableFooter>
-              </Table>
-            </div>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <Link
+                            href={`${basePath}/${p.id}`}
+                            className="block break-words text-sm font-semibold leading-snug hover:underline"
+                          >
+                            <HighlightedText
+                              text={p.name}
+                              query={initialFilters.search}
+                            />
+                          </Link>
+                          <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                            {p.phone ? (
+                              <span className="tabular-nums">
+                                <HighlightedText
+                                  text={p.phone}
+                                  query={initialFilters.search}
+                                />
+                              </span>
+                            ) : (
+                              "ফোন নেই"
+                            )}
+                            {p.address && (
+                              <>
+                                {" · "}
+                                <HighlightedText
+                                  text={p.address}
+                                  query={initialFilters.search}
+                                />
+                              </>
+                            )}
+                          </p>
+                        </div>
+
+                        <DropdownMenu>
+                          <DropdownMenuTrigger
+                            render={
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                className="size-10 shrink-0 -mr-1.5 -mt-1"
+                                aria-label="অ্যাকশন"
+                              />
+                            }
+                          >
+                            <MoreHorizontal className="size-5" />
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="w-44">
+                            {p.isActive && hasDue && (
+                              <DropdownMenuItem
+                                onClick={() => setPaymentPartyId(p.id)}
+                              >
+                                <Banknote className="mr-2 size-4" />
+                                {isSupplier ? "পরিশোধ" : "বাকি আদায়"}
+                              </DropdownMenuItem>
+                            )}
+                            <DropdownMenuItem
+                              nativeButton={false}
+                              render={<Link href={`${basePath}/${p.id}`} />}
+                            >
+                              <Eye className="mr-2 size-4" />
+                              লেজার দেখুন
+                            </DropdownMenuItem>
+                            {canEdit && (
+                              <>
+                                <DropdownMenuItem
+                                  onClick={() => {
+                                    setEditing(p);
+                                    setDialogOpen(true);
+                                  }}
+                                >
+                                  <Pencil className="mr-2 size-4" />
+                                  সম্পাদনা
+                                </DropdownMenuItem>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem
+                                  onClick={() => handleToggleActive(p)}
+                                  disabled={togglingId === p.id}
+                                >
+                                  <Power
+                                    className={
+                                      p.isActive
+                                        ? "mr-2 size-4 text-destructive"
+                                        : "mr-2 size-4 text-emerald-600"
+                                    }
+                                  />
+                                  {p.isActive ? "নিষ্ক্রিয় করুন" : "সক্রিয় করুন"}
+                                </DropdownMenuItem>
+                              </>
+                            )}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 border-t pt-2 text-xs">
+                        <div className="flex items-center gap-1.5">
+                          <Badge
+                            variant={p.isActive ? "secondary" : "outline"}
+                            className="text-[10px]"
+                          >
+                            {p.isActive ? "সক্রিয়" : "নিষ্ক্রিয়"}
+                          </Badge>
+                          {p.isActive && hasDue && (
+                            <Button
+                              type="button"
+                              size="xs"
+                              onClick={() => setPaymentPartyId(p.id)}
+                            >
+                              {isSupplier ? "পরিশোধ" : "আদায়"}
+                            </Button>
+                          )}
+                        </div>
+                        <span
+                          className={
+                            hasDue
+                              ? "whitespace-nowrap text-sm font-bold tabular-nums text-destructive"
+                              : "whitespace-nowrap text-sm font-medium tabular-nums"
+                          }
+                        >
+                          {formatBDT(bal)}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Desktop Table (md+) */}
+              <div className="hidden overflow-x-auto md:block">
+                <Table>
+                  <TableHeader>
+                    {table.getHeaderGroups().map((hg) => (
+                      <TableRow key={hg.id}>
+                        {hg.headers.map((header) => (
+                          <TableHead key={header.id}>
+                            {header.isPlaceholder ? null : (
+                              <table.FlexRender header={header} />
+                            )}
+                          </TableHead>
+                        ))}
+                      </TableRow>
+                    ))}
+                  </TableHeader>
+                  <TableBody>
+                    {table.getRowModel().rows.map((row) => (
+                      <TableRow key={row.id}>
+                        {row.getAllCells().map((cell) => (
+                          <TableCell key={cell.id}>
+                            <table.FlexRender cell={cell} />
+                          </TableCell>
+                        ))}
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                  <TableFooter>
+                    <TableRow>
+                      <TableCell colSpan={3} className="font-semibold">
+                        {totalLabel}
+                      </TableCell>
+                      <TableCell
+                        className={
+                          totalBalDec.gt(0)
+                            ? "text-right font-bold tabular-nums text-destructive"
+                            : "text-right font-bold tabular-nums"
+                        }
+                      >
+                        {formatBDT(totalBalDec)}
+                      </TableCell>
+                      <TableCell colSpan={2} />
+                    </TableRow>
+                  </TableFooter>
+                </Table>
+              </div>
+            </>
           )}
 
           {totalPages > 1 && (

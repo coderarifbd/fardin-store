@@ -370,34 +370,40 @@ export function SalaryView({ sheet, shop, isOwner }: SalaryViewProps) {
         </div>
 
         {/* Summary Cards */}
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 sm:grid-cols-3">
           <Card>
-            <CardHeader className="pb-2">
-              <CardDescription>মোট মূল বেতন</CardDescription>
-              <CardTitle className="tabular-nums text-2xl">
+            <CardHeader className="p-3.5 pb-3 sm:p-6 sm:pb-4">
+              <CardDescription className="text-xs sm:text-sm">
+                মোট মূল বেতন
+              </CardDescription>
+              <CardTitle className="whitespace-nowrap tabular-nums text-lg font-bold sm:text-2xl">
                 {formatBDT(sheet.totalBasic)}
               </CardTitle>
             </CardHeader>
           </Card>
           <Card>
-            <CardHeader className="pb-2">
-              <CardDescription>এই মাসে পরিশোধিত (নিট)</CardDescription>
-              <CardTitle className="tabular-nums text-2xl text-emerald-700 dark:text-emerald-400">
+            <CardHeader className="p-3.5 pb-3 sm:p-6 sm:pb-4">
+              <CardDescription className="text-xs sm:text-sm">
+                পরিশোধিত (নিট)
+              </CardDescription>
+              <CardTitle className="whitespace-nowrap tabular-nums text-lg font-bold text-emerald-700 sm:text-2xl dark:text-emerald-400">
                 {formatBDT(sheet.totalPaidNet)}
               </CardTitle>
             </CardHeader>
           </Card>
-          <Card>
-            <CardHeader className="pb-2">
-              <CardDescription>অপরিশোধিত কর্মচারী</CardDescription>
-              <CardTitle className="text-2xl">
+          <Card className="col-span-2 sm:col-span-1">
+            <CardHeader className="p-3.5 pb-3 sm:p-6 sm:pb-4">
+              <CardDescription className="text-xs sm:text-sm">
+                অপরিশোধিত কর্মচারী
+              </CardDescription>
+              <CardTitle className="whitespace-nowrap text-lg font-bold sm:text-2xl">
                 {toBanglaDigits(String(unpaidRows.length))} জন
               </CardTitle>
             </CardHeader>
           </Card>
         </div>
 
-        {/* Salary Sheet Table */}
+        {/* Salary Sheet Table / Mobile Cards */}
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-base">কর্মচারীভিত্তিক হিসাব</CardTitle>
@@ -413,7 +419,196 @@ export function SalaryView({ sheet, shop, isOwner }: SalaryViewProps) {
                 এই মাসের জন্য কোনো যোগ্য সক্রিয় কর্মচারী নেই
               </p>
             ) : (
-              <div className="overflow-x-auto">
+              <>
+                {/* Mobile Stacked Cards (< md) */}
+                <div className="space-y-3 md:hidden">
+                  {sheet.rows.map((row) => {
+                    const paid = row.paidPayment;
+                    const d = drafts[row.employeeId] ?? {
+                      bonus: "0",
+                      otherDeduction: "0",
+                      advanceAdjusted: "0",
+                    };
+                    const net = paid
+                      ? round2(paid.netPaid)
+                      : computeRowNet(row);
+
+                    return (
+                      <div
+                        key={row.employeeId}
+                        className="space-y-2.5 rounded-lg border bg-card p-3.5"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <Link
+                              href={`/employees/${row.employeeId}`}
+                              className="block break-words text-sm font-semibold hover:underline"
+                            >
+                              {row.name}
+                            </Link>
+                            <p className="text-xs text-muted-foreground">
+                              {row.designation ?? "কর্মচারী"} · মূল:{" "}
+                              <span className="tabular-nums">
+                                {formatBDT(row.basic)}
+                              </span>
+                            </p>
+                            <p className="mt-0.5 text-xs">
+                              <span className="text-emerald-700 dark:text-emerald-400">
+                                উ:{toBanglaDigits(String(row.presentDays))}
+                              </span>{" "}
+                              <span className="text-destructive">
+                                অ:{toBanglaDigits(String(row.absentDays))}
+                              </span>{" "}
+                              <span className="text-amber-700 dark:text-amber-400">
+                                অর্ধ:{toBanglaDigits(String(row.halfDays))}
+                              </span>{" "}
+                              · কর্তন:{" "}
+                              <span className="tabular-nums">
+                                {formatBDT(row.autoDeduction)}
+                              </span>
+                            </p>
+                          </div>
+                          {paid ? (
+                            <Badge variant="secondary" className="shrink-0 gap-1">
+                              <CheckCircle2 className="size-3 text-emerald-600" />
+                              পরিশোধিত
+                            </Badge>
+                          ) : null}
+                        </div>
+
+                        {!paid && (
+                          <div className="grid grid-cols-1 gap-2 border-t pt-2.5">
+                            <div className="grid grid-cols-2 gap-2">
+                              <div className="space-y-1">
+                                <Label className="text-xs">বোনাস (৳)</Label>
+                                <Input
+                                  type="number"
+                                  inputMode="decimal"
+                                  min="0"
+                                  step="1"
+                                  value={d.bonus}
+                                  onChange={(e) =>
+                                    updateDraft(
+                                      row.employeeId,
+                                      "bonus",
+                                      e.target.value,
+                                    )
+                                  }
+                                  className="h-10 text-right tabular-nums"
+                                  disabled={isPending}
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <Label className="text-xs">অন্যান্য কর্তন (৳)</Label>
+                                <Input
+                                  type="number"
+                                  inputMode="decimal"
+                                  min="0"
+                                  step="1"
+                                  value={d.otherDeduction}
+                                  onChange={(e) =>
+                                    updateDraft(
+                                      row.employeeId,
+                                      "otherDeduction",
+                                      e.target.value,
+                                    )
+                                  }
+                                  className="h-10 text-right tabular-nums"
+                                  disabled={isPending}
+                                />
+                              </div>
+                            </div>
+                            <div className="space-y-1">
+                              <Label className="text-xs">
+                                অগ্রিম কর্তন (বকেয়া:{" "}
+                                {formatBDT(row.outstandingAdvance)})
+                              </Label>
+                              <Input
+                                type="number"
+                                inputMode="decimal"
+                                min="0"
+                                max={row.outstandingAdvance}
+                                step="1"
+                                value={d.advanceAdjusted}
+                                onChange={(e) =>
+                                  updateDraft(
+                                    row.employeeId,
+                                    "advanceAdjusted",
+                                    e.target.value,
+                                  )
+                                }
+                                disabled={
+                                  isPending ||
+                                  toDec(row.outstandingAdvance).lte(0)
+                                }
+                                className="h-10 text-right tabular-nums"
+                              />
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="flex items-center justify-between gap-2 border-t pt-2.5">
+                          <div>
+                            <span className="block text-[11px] text-muted-foreground">
+                              নিট প্রদেয়
+                            </span>
+                            <span
+                              className={
+                                net.lt(0)
+                                  ? "whitespace-nowrap text-base font-bold tabular-nums text-destructive"
+                                  : "whitespace-nowrap text-base font-bold tabular-nums"
+                              }
+                            >
+                              {formatBDT(net)}
+                            </span>
+                          </div>
+                          {paid ? (
+                            <div className="flex items-center gap-1.5">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className="h-10"
+                                onClick={() => triggerSlipPrint(paid)}
+                              >
+                                <Printer className="mr-1 size-4" />
+                                স্লিপ
+                              </Button>
+                              {isOwner && (
+                                <Button
+                                  type="button"
+                                  size="icon"
+                                  variant="outline"
+                                  className="size-10"
+                                  onClick={() => {
+                                    setCancelTarget(paid);
+                                    setCancelReason("");
+                                  }}
+                                  aria-label="বেতন বাতিল"
+                                >
+                                  <Ban className="size-4 text-destructive" />
+                                </Button>
+                              )}
+                            </div>
+                          ) : (
+                            <Button
+                              type="button"
+                              className="h-10"
+                              onClick={() => handlePaySingle(row)}
+                              disabled={isPending || net.lt(0)}
+                            >
+                              <Banknote className="mr-1.5 size-4" />
+                              বেতন দিন
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Desktop Table (md+) */}
+                <div className="hidden overflow-x-auto md:block">
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -644,7 +839,8 @@ export function SalaryView({ sheet, shop, isOwner }: SalaryViewProps) {
                     })}
                   </TableBody>
                 </Table>
-              </div>
+                </div>
+              </>
             )}
           </CardContent>
         </Card>

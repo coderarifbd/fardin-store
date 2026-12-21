@@ -8,7 +8,7 @@ import { getShopInfo } from "@/lib/services/setting";
 async function PosContent() {
   const user = await requirePageRole("OWNER", "MANAGER", "CASHIER");
   const [options, shop] = await measurePageLoad("/pos", () =>
-    Promise.all([getPosOptions(), getShopInfo()]),
+    Promise.all([getPosOptions(user.role), getShopInfo()]),
   );
 
   return (

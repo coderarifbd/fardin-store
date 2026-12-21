@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Banknote, CheckCircle2, Search } from "lucide-react";
+import { Banknote, CheckCircle2 } from "lucide-react";
 import { PartyPaymentDialog } from "@/components/forms/party-payment-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -13,7 +13,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import { HighlightedText } from "@/components/ui/highlighted-text";
+import { SearchInput } from "@/components/ui/search-input";
 import {
   Table,
   TableBody,
@@ -26,6 +27,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { PartyType } from "@/generated/prisma/client";
 import { formatDateBn } from "@/lib/dates";
 import { formatBDT, toBanglaDigits } from "@/lib/money";
+import { rankEntityMatches } from "@/lib/search-utils";
 import type {
   AgeBucketKey,
   DuePartyRow,
@@ -77,12 +79,15 @@ export function DuesView({ data }: DuesViewProps) {
   } | null>(null);
 
   const filterRows = (rows: DuePartyRow[]) => {
-    const q = search.trim().toLowerCase();
+    const q = search.trim();
     if (!q) return rows;
-    return rows.filter(
-      (r) =>
-        r.name.toLowerCase().includes(q) ||
-        (r.phone && r.phone.toLowerCase().includes(q)),
+    return rankEntityMatches(
+      rows,
+      (r) => ({
+        primary: r.name,
+        code: r.phone,
+      }),
+      q,
     );
   };
 
@@ -96,73 +101,135 @@ export function DuesView({ data }: DuesViewProps) {
 
     if (rows.length === 0) {
       return (
-        <div className="flex flex-col items-center justify-center py-12 text-center text-muted-foreground">
+        <div className="flex flex-col items-center justify-center py-12 text-center text-muted-foreground px-4">
           <CheckCircle2 className="mb-2 size-10 text-emerald-600 opacity-60" />
           <p className="text-sm font-medium">
-            {isCustomer
-              ? "কোনো কাস্টমারের কাছে বাকি নেই"
-              : "কোনো সাপ্লায়ারের কাছে দেনা নেই"}
+            {search.trim()
+              ? `কোনো ফলাফল নেই — “${search.trim()}”`
+              : isCustomer
+                ? "কোনো কাস্টমারের কাছে বাকি নেই"
+                : "কোনো সাপ্লায়ারের কাছে দেনা নেই"}
           </p>
         </div>
       );
     }
 
     return (
-      <div className="overflow-x-auto">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>নাম</TableHead>
-              <TableHead>ফোন</TableHead>
-              <TableHead className="text-right">মোট বাকি</TableHead>
-              <TableHead>সবচেয়ে পুরাতন বাকির তারিখ</TableHead>
-              <TableHead>বয়স</TableHead>
-              <TableHead className="text-right">অ্যাকশন</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((row) => (
-              <TableRow key={row.id}>
-                <TableCell>
+      <>
+        {/* Mobile Stacked Cards (< md) */}
+        <div className="space-y-2.5 md:hidden">
+          {rows.map((row) => (
+            <div
+              key={row.id}
+              className="rounded-lg border bg-card p-3.5 space-y-2"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
                   <Link
                     href={`${basePath}/${row.id}`}
-                    className="font-medium hover:underline"
+                    className="block break-words text-sm font-semibold hover:underline"
                   >
-                    {row.name}
+                    <HighlightedText text={row.name} query={search} />
                   </Link>
-                </TableCell>
-                <TableCell className="tabular-nums text-xs sm:text-sm">
-                  {row.phone ?? "—"}
-                </TableCell>
-                <TableCell className="text-right tabular-nums font-semibold text-destructive whitespace-nowrap">
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    {row.phone ? (
+                      <span className="tabular-nums">
+                        <HighlightedText text={row.phone} query={search} />
+                      </span>
+                    ) : (
+                      "ফোন নেই"
+                    )}
+                    {" · "}
+                    {formatDateBn(row.oldestDueDate)}
+                  </p>
+                </div>
+                <span className="whitespace-nowrap text-sm font-bold tabular-nums text-destructive">
                   {formatBDT(row.balance)}
-                </TableCell>
-                <TableCell className="whitespace-nowrap text-xs sm:text-sm">
-                  {formatDateBn(row.oldestDueDate)}
-                </TableCell>
-                <TableCell className="whitespace-nowrap">
-                  <AgeBucketBadge
-                    bucket={row.ageBucket}
-                    label={row.ageBucketLabelBn}
-                  />
-                </TableCell>
-                <TableCell className="text-right">
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={() =>
-                      setPaymentTarget({ partyType, partyId: row.id })
-                    }
-                  >
-                    <Banknote className="mr-1.5 size-3.5" />
-                    {btnLabel}
-                  </Button>
-                </TableCell>
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 border-t pt-2">
+                <AgeBucketBadge
+                  bucket={row.ageBucket}
+                  label={row.ageBucketLabelBn}
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-9"
+                  onClick={() =>
+                    setPaymentTarget({ partyType, partyId: row.id })
+                  }
+                >
+                  <Banknote className="mr-1.5 size-3.5" />
+                  {btnLabel}
+                </Button>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* Desktop Table (md+) */}
+        <div className="hidden overflow-x-auto md:block">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>নাম</TableHead>
+                <TableHead>ফোন</TableHead>
+                <TableHead className="text-right">মোট বাকি</TableHead>
+                <TableHead>সবচেয়ে পুরাতন বাকির তারিখ</TableHead>
+                <TableHead>বয়স</TableHead>
+                <TableHead className="text-right">অ্যাকশন</TableHead>
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
+            </TableHeader>
+            <TableBody>
+              {rows.map((row) => (
+                <TableRow key={row.id}>
+                  <TableCell>
+                    <Link
+                      href={`${basePath}/${row.id}`}
+                      className="font-medium hover:underline"
+                    >
+                      <HighlightedText text={row.name} query={search} />
+                    </Link>
+                  </TableCell>
+                  <TableCell className="tabular-nums text-xs sm:text-sm">
+                    {row.phone ? (
+                      <HighlightedText text={row.phone} query={search} />
+                    ) : (
+                      "—"
+                    )}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums font-semibold text-destructive whitespace-nowrap">
+                    {formatBDT(row.balance)}
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap text-xs sm:text-sm">
+                    {formatDateBn(row.oldestDueDate)}
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap">
+                    <AgeBucketBadge
+                      bucket={row.ageBucket}
+                      label={row.ageBucketLabelBn}
+                    />
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() =>
+                        setPaymentTarget({ partyType, partyId: row.id })
+                      }
+                    >
+                      <Banknote className="mr-1.5 size-3.5" />
+                      {btnLabel}
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      </>
     );
   };
 
@@ -176,45 +243,42 @@ export function DuesView({ data }: DuesViewProps) {
           </p>
         </div>
 
-        <div className="relative w-full sm:w-72">
-          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="নাম বা ফোন দিয়ে খুঁজুন..."
-            className="pl-8"
-          />
-        </div>
+        <SearchInput
+          value={search}
+          onValueChange={setSearch}
+          placeholder="নাম বা ফোন…"
+          containerClassName="w-full sm:w-72"
+        />
       </div>
 
       {/* Top Totals */}
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 sm:grid-cols-3">
         <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>
-              কাস্টমারের কাছে মোট পাওনা (
-              {toBanglaDigits(String(data.customers.length))} জন)
+          <CardHeader className="p-3.5 pb-3 sm:p-6 sm:pb-4">
+            <CardDescription className="text-xs sm:text-sm">
+              মোট পাওনা ({toBanglaDigits(String(data.customers.length))})
             </CardDescription>
-            <CardTitle className="tabular-nums text-2xl text-emerald-700 dark:text-emerald-400">
+            <CardTitle className="whitespace-nowrap tabular-nums text-lg font-bold text-emerald-700 sm:text-2xl dark:text-emerald-400">
               {formatBDT(data.totalReceivable)}
             </CardTitle>
           </CardHeader>
         </Card>
         <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>
-              সাপ্লায়ারকে মোট দেনা (
-              {toBanglaDigits(String(data.suppliers.length))} জন)
+          <CardHeader className="p-3.5 pb-3 sm:p-6 sm:pb-4">
+            <CardDescription className="text-xs sm:text-sm">
+              মোট দেনা ({toBanglaDigits(String(data.suppliers.length))})
             </CardDescription>
-            <CardTitle className="tabular-nums text-2xl text-destructive">
+            <CardTitle className="whitespace-nowrap tabular-nums text-lg font-bold text-destructive sm:text-2xl">
               {formatBDT(data.totalPayable)}
             </CardTitle>
           </CardHeader>
         </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>নিট পাওনা − দেনা</CardDescription>
-            <CardTitle className="tabular-nums text-2xl">
+        <Card className="col-span-2 sm:col-span-1">
+          <CardHeader className="p-3.5 pb-3 sm:p-6 sm:pb-4">
+            <CardDescription className="text-xs sm:text-sm">
+              নিট পাওনা − দেনা
+            </CardDescription>
+            <CardTitle className="whitespace-nowrap tabular-nums text-lg font-bold sm:text-2xl">
               {formatBDT(data.netPosition)}
             </CardTitle>
           </CardHeader>
@@ -222,12 +286,12 @@ export function DuesView({ data }: DuesViewProps) {
       </div>
 
       <Tabs defaultValue="customers" className="space-y-4">
-        <TabsList>
-          <TabsTrigger value="customers">
-            কাস্টমারের কাছে পাওনা ({toBanglaDigits(String(data.customers.length))})
+        <TabsList className="w-full sm:w-auto">
+          <TabsTrigger value="customers" className="flex-1 sm:flex-none">
+            কাস্টমার ({toBanglaDigits(String(data.customers.length))})
           </TabsTrigger>
-          <TabsTrigger value="suppliers">
-            সাপ্লায়ারকে দেনা ({toBanglaDigits(String(data.suppliers.length))})
+          <TabsTrigger value="suppliers" className="flex-1 sm:flex-none">
+            সাপ্লায়ার ({toBanglaDigits(String(data.suppliers.length))})
           </TabsTrigger>
         </TabsList>
 

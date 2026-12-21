@@ -3,7 +3,7 @@
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Decimal from "decimal.js";
-import { ArrowLeft, Loader2, RotateCcw, Search } from "lucide-react";
+import { ArrowLeft, Loader2, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { createPurchaseReturnAction } from "@/actions/returns";
 import { Button } from "@/components/ui/button";
@@ -18,6 +18,7 @@ import { HighlightedText } from "@/components/ui/highlighted-text";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { LinkButton } from "@/components/ui/link-button";
+import { SearchInput } from "@/components/ui/search-input";
 import {
   Select,
   SelectContent,
@@ -268,24 +269,26 @@ export function PurchaseReturnForm({ data }: PurchaseReturnFormProps) {
             পারবে না।
           </CardDescription>
           {data.lines.length > 1 && (
-            <div className="relative mt-2 max-w-sm">
-              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                value={lineQuery}
-                onChange={(e) => setLineQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape") {
-                    e.preventDefault();
-                    setLineQuery("");
-                  }
-                }}
-                placeholder="পণ্য খুঁজুন..."
-                className="h-9 pl-8"
-              />
-            </div>
+            <SearchInput
+              value={lineQuery}
+              onValueChange={setLineQuery}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  setLineQuery("");
+                }
+              }}
+              placeholder="পণ্য খুঁজুন…"
+              containerClassName="mt-2 max-w-sm"
+            />
           )}
         </CardHeader>
         <CardContent>
+          {visibleLines.length === 0 ? (
+            <p className="py-8 text-center text-sm text-muted-foreground">
+              কোনো ফলাফল নেই — “{lineQuery.trim()}”
+            </p>
+          ) : (
           <div className="overflow-x-auto">
             <Table>
               <TableHeader>
@@ -371,6 +374,7 @@ export function PurchaseReturnForm({ data }: PurchaseReturnFormProps) {
               </TableBody>
             </Table>
           </div>
+          )}
         </CardContent>
       </Card>
 

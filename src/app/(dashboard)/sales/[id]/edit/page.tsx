@@ -20,7 +20,7 @@ async function EditSaleContent({ params }: EditSalePageProps) {
 
   const [sale, options, shop] = await Promise.all([
     getSaleDetail(id, { id: user.id, role: user.role }),
-    getPosOptions(),
+    getPosOptions(user.role),
     getShopInfo(),
   ]);
 
@@ -42,7 +42,9 @@ async function EditSaleContent({ params }: EditSalePageProps) {
     ),
   );
   const extraProducts =
-    missingIds.length > 0 ? await getPosProductsByIds(missingIds) : [];
+    missingIds.length > 0
+      ? await getPosProductsByIds(missingIds, user.role)
+      : [];
 
   const mergedProducts = [...options.products, ...extraProducts];
 

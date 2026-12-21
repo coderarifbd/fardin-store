@@ -15,6 +15,7 @@ import {
   type DateRange,
 } from "@/lib/dates";
 import { add, round2, sub } from "@/lib/money";
+import { digitVariants, tokenizeQuery } from "@/lib/search-utils";
 import { TRANSFER_FEE_CATEGORY_NAME } from "@/lib/services/accounts";
 import { writeAuditLog } from "@/lib/services/audit";
 import type {
@@ -864,12 +865,16 @@ export async function listExpenses(
   }
   const search = params.search?.trim();
   if (search) {
-    andConditions.push({
-      OR: [
-        { note: { contains: search, mode: "insensitive" } },
-        { category: { name: { contains: search, mode: "insensitive" } } },
-      ],
-    });
+    const tokens = tokenizeQuery(search);
+    for (const tok of tokens) {
+      const variants = digitVariants(tok);
+      andConditions.push({
+        OR: variants.flatMap((v) => [
+          { note: { contains: v, mode: "insensitive" } },
+          { category: { name: { contains: v, mode: "insensitive" } } },
+        ]),
+      });
+    }
   }
 
   const where: Prisma.ExpenseWhereInput = { AND: andConditions };

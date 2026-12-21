@@ -12,7 +12,9 @@ import {
   ChevronsUpDown,
   Info,
   Loader2,
-  Search,
+  Minus,
+  Plus,
+  ScanBarcode,
   Tag,
   Trash2,
 } from "lucide-react";
@@ -41,6 +43,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { SearchInput } from "@/components/ui/search-input";
 import {
   Select,
   SelectContent,
@@ -72,7 +75,7 @@ import {
   computePurchaseLinesLandedCost,
   computeUnitLandedCost,
 } from "@/lib/purchase-pricing";
-import { rankProductMatches } from "@/lib/search-utils";
+import { rankEntityMatches, rankProductMatches } from "@/lib/search-utils";
 import type {
   PurchaseDetailData,
   PurchaseFormAccountOption,
@@ -250,13 +253,16 @@ export function PurchaseForm({
   }, [productQuery, mergeFetchedProducts]);
 
   const filteredSuppliers = useMemo(() => {
-    const q = supplierQuery.trim().toLowerCase();
+    const q = supplierQuery.trim();
     if (!q) return suppliers;
-    return suppliers.filter(
-      (s) =>
-        s.name.toLowerCase().includes(q) ||
-        (s.phone?.toLowerCase().includes(q) ?? false),
-    );
+    return rankEntityMatches(
+      suppliers,
+      (s) => ({
+        primary: s.name,
+        code: s.phone,
+      }),
+      q,
+    ).slice(0, 30);
   }, [suppliers, supplierQuery]);
 
   const trimmedProductQuery = productQuery.trim();
@@ -432,6 +438,18 @@ export function PurchaseForm({
 
   const handleRemoveLine = (index: number) => {
     setLines((prev) => prev.filter((_, idx) => idx !== index));
+  };
+
+  const stepLineQty = (index: number, delta: 1 | -1) => {
+    setLines((prev) => {
+      const target = prev[index];
+      if (!target) return prev;
+      const nextQty = add(safeDec(target.qty), delta);
+      if (nextQty.lte(0)) return prev;
+      const next = [...prev];
+      next[index] = { ...target, qty: nextQty.toString() };
+      return next;
+    });
   };
 
   // Calculations (Decimal.js)
@@ -733,7 +751,7 @@ export function PurchaseForm({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 pb-24 md:pb-0">
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-2">
@@ -821,18 +839,20 @@ export function PurchaseForm({
                   </span>
                   <ChevronsUpDown className="ml-1 size-4 shrink-0 opacity-50" />
                 </PopoverTrigger>
-                <PopoverContent className="w-72 p-2" align="start">
-                  <Input
+                <PopoverContent className="w-[min(19rem,calc(100vw-2rem))] p-2" align="start">
+                  <SearchInput
                     value={supplierQuery}
-                    onChange={(e) => setSupplierQuery(e.target.value)}
-                    placeholder="সাপ্লায়ার খুঁজুন..."
-                    className="mb-2 h-8"
+                    onValueChange={setSupplierQuery}
+                    placeholder="নাম বা ফোন…"
+                    containerClassName="mb-2"
                     autoFocus
                   />
                   <div className="max-h-56 overflow-y-auto space-y-0.5">
                     {filteredSuppliers.length === 0 ? (
                       <p className="py-4 text-center text-xs text-muted-foreground">
-                        কোনো সাপ্লায়ার পাওয়া যায়নি
+                        {supplierQuery.trim()
+                          ? `কোনো ফলাফল নেই — “${supplierQuery.trim()}”`
+                          : "কোনো সাপ্লায়ার পাওয়া যায়নি"}
                       </p>
                     ) : (
                       filteredSuppliers.map((s) => (
@@ -844,13 +864,21 @@ export function PurchaseForm({
                             setSupplierPopoverOpen(false);
                             setSupplierQuery("");
                           }}
-                          className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
+                          className="flex min-h-11 w-full items-center justify-between rounded-md px-2.5 py-2 text-left text-sm hover:bg-accent"
                         >
                           <div className="min-w-0">
-                            <p className="truncate font-medium">{s.name}</p>
+                            <p className="truncate font-medium">
+                              <HighlightedText
+                                text={s.name}
+                                query={supplierQuery}
+                              />
+                            </p>
                             {s.phone && (
                               <p className="text-xs text-muted-foreground">
-                                {s.phone}
+                                <HighlightedText
+                                  text={s.phone}
+                                  query={supplierQuery}
+                                />
                               </p>
                             )}
                           </div>
@@ -906,77 +934,87 @@ export function PurchaseForm({
           </CardDescription>
 
           <div className="relative mt-2">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
+            <SearchInput
               ref={searchInputRef}
               value={productQuery}
-              onChange={(e) => {
-                setProductQuery(e.target.value);
+              onValueChange={(next) => {
+                setProductQuery(next);
                 setProductListOpen(true);
                 setHighlightedIdx(0);
+                if (next.trim() === "") {
+                  setRemoteSearchState(null);
+                }
               }}
               onFocus={() => setProductListOpen(true)}
               onBlur={() => {
                 setTimeout(() => setProductListOpen(false), 180);
               }}
               onKeyDown={handleProductSearchKeyDown}
-              placeholder="প্রোডাক্ট খুঁজুন (নাম / বাংলা নাম / SKU / বারকোড)..."
-              className="pl-8"
+              placeholder="পণ্য খুঁজুন…"
+              hintIcon={<ScanBarcode className="size-4" />}
+              hintTooltip="বারকোড স্ক্যান করে Enter চাপুন"
               disabled={isPending}
             />
 
-            {productListOpen && filteredProducts.length > 0 && (
-              <div className="absolute z-30 mt-1 max-h-64 w-full overflow-y-auto rounded-lg border bg-popover p-1 shadow-lg">
-                {filteredProducts.map((p, idx) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      addProductLine(p);
-                    }}
-                    className={`flex w-full items-center justify-between rounded-md px-2.5 py-2 text-left text-sm ${
-                      idx === highlightedIdx
-                        ? "bg-accent text-accent-foreground"
-                        : "hover:bg-muted"
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate font-medium">
-                        <HighlightedText
-                          text={p.nameBn || p.name}
-                          query={productQuery}
-                        />
-                      </p>
-                      <p className="truncate text-xs text-muted-foreground">
-                        <HighlightedText text={p.sku} query={productQuery} />
-                        {p.nameBn && (
-                          <>
-                            {" • "}
+            {productListOpen &&
+              (filteredProducts.length > 0 || trimmedProductQuery !== "") && (
+                <div className="absolute z-30 mt-1 max-h-72 w-full overflow-y-auto rounded-lg border bg-popover p-1 shadow-lg">
+                  {filteredProducts.length === 0 ? (
+                    <p className="py-5 text-center text-sm text-muted-foreground">
+                      কোনো ফলাফল নেই — “{trimmedProductQuery}”
+                    </p>
+                  ) : (
+                    filteredProducts.map((p, idx) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          addProductLine(p);
+                        }}
+                        className={`flex min-h-12 w-full items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left text-sm ${
+                          idx === highlightedIdx
+                            ? "bg-accent text-accent-foreground"
+                            : "hover:bg-muted"
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <p className="line-clamp-2 break-words font-medium leading-snug">
                             <HighlightedText
-                              text={p.name}
+                              text={p.nameBn || p.name}
                               query={productQuery}
                             />
-                          </>
-                        )}
-                        {p.brandName && (
-                          <>
-                            {" • ব্র্যান্ড: "}
-                            <HighlightedText
-                              text={p.brandName}
-                              query={productQuery}
-                            />
-                          </>
-                        )}
-                      </p>
-                    </div>
-                    <span className="ml-2 shrink-0 text-xs text-muted-foreground">
-                      স্টক: {p.stockDisplay}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            )}
+                          </p>
+                          <p className="truncate text-xs text-muted-foreground">
+                            <HighlightedText text={p.sku} query={productQuery} />
+                            {p.nameBn && (
+                              <>
+                                {" · "}
+                                <HighlightedText
+                                  text={p.name}
+                                  query={productQuery}
+                                />
+                              </>
+                            )}
+                            {p.brandName && (
+                              <>
+                                {" · ব্র্যান্ড: "}
+                                <HighlightedText
+                                  text={p.brandName}
+                                  query={productQuery}
+                                />
+                              </>
+                            )}
+                          </p>
+                        </div>
+                        <span className="ml-2 shrink-0 text-xs text-muted-foreground">
+                          স্টক: {p.stockDisplay}
+                        </span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
           </div>
         </CardHeader>
 
@@ -986,7 +1024,320 @@ export function PurchaseForm({
               উপরের সার্চ বক্স থেকে প্রোডাক্ট যোগ করুন
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <>
+              {/* Mobile Purchase Line Cards (< md) */}
+              <div className="space-y-3 md:hidden">
+                {lines.map((line, index) => {
+                  const product = productsById.get(line.productId);
+                  if (!product) return null;
+                  const unit = product.units.find(
+                    (u) => u.unitId === line.unitId,
+                  );
+
+                  let qtyError: string | null = null;
+                  let basePreview: string | null = null;
+                  if (unit && line.qty.trim() !== "") {
+                    try {
+                      const validQ = validateQty(line.qty, unit);
+                      const qtyBase = toBase(validQ, unit.factor).toDecimalPlaces(3);
+                      basePreview = `= ${toBanglaDigits(qtyBase.toString())} ${product.baseUnitNameBn}`;
+                    } catch (err) {
+                      qtyError =
+                        err instanceof Error ? err.message : "পরিমাণ ভুল";
+                    }
+                  }
+
+                  const lineTotal = round2(
+                    mul(safeDec(line.qty), safeDec(line.unitPrice)),
+                  );
+                  const landedInfo = lineLandedCosts[index];
+                  const landedCostPerBase =
+                    landedInfo?.costPerBase ?? new Decimal(0);
+                  const hasNoSalePriceYet = product.units.every(
+                    (u) => !u.salePrice,
+                  );
+                  const isPriceOpen =
+                    pricePanelOpen[line.key] ?? hasNoSalePriceYet;
+
+                  return (
+                    <div
+                      key={line.key}
+                      className="space-y-2.5 rounded-lg border bg-muted/20 p-3"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <p className="line-clamp-2 break-words text-sm font-semibold leading-snug">
+                            {product.nameBn || product.name}
+                          </p>
+                          <p className="mt-0.5 text-xs text-muted-foreground">
+                            {basePreview && (
+                              <span className="mr-2 font-medium text-primary">
+                                {basePreview}
+                              </span>
+                            )}
+                            স্টক: {product.stockDisplay}
+                          </p>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="size-10 shrink-0 -mr-1.5 -mt-1"
+                          onClick={() => handleRemoveLine(index)}
+                          disabled={isPending}
+                          aria-label="লাইন মুছুন"
+                        >
+                          <Trash2 className="size-4 text-destructive" />
+                        </Button>
+                      </div>
+
+                      {/* Row 1: Unit + Qty Stepper */}
+                      <div className="flex items-end gap-2">
+                        <div className="min-w-0 flex-1">
+                          <Label className="text-xs text-muted-foreground">
+                            ইউনিট
+                          </Label>
+                          <Select
+                            value={line.unitId}
+                            onValueChange={(val) => {
+                              if (val) handleLineUnitChange(index, val);
+                            }}
+                            disabled={isPending}
+                          >
+                            <SelectTrigger className="h-10 w-full">
+                              <span className="truncate">
+                                {unit?.nameBn ?? "ইউনিট"}
+                              </span>
+                            </SelectTrigger>
+                            <SelectContent>
+                              {product.units.map((u) => (
+                                <SelectItem key={u.unitId} value={u.unitId}>
+                                  {u.nameBn} ({u.name})
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+
+                        <div className="shrink-0">
+                          <Label className="text-xs text-muted-foreground">
+                            পরিমাণ
+                          </Label>
+                          <div className="flex items-center gap-1">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="icon"
+                              className="size-10 shrink-0"
+                              onClick={() => stepLineQty(index, -1)}
+                              disabled={isPending || safeDec(line.qty).lte(1)}
+                              aria-label="পরিমাণ কমান"
+                            >
+                              <Minus className="size-4" />
+                            </Button>
+                            <Input
+                              inputMode="decimal"
+                              value={line.qty}
+                              onChange={(e) =>
+                                handleLineChange(index, "qty", e.target.value)
+                              }
+                              disabled={isPending}
+                              aria-invalid={Boolean(qtyError)}
+                              className="h-10 w-16 text-center tabular-nums"
+                            />
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="icon"
+                              className="size-10 shrink-0"
+                              onClick={() => stepLineQty(index, 1)}
+                              disabled={isPending}
+                              aria-label="পরিমাণ বাড়ান"
+                            >
+                              <Plus className="size-4" />
+                            </Button>
+                          </div>
+                        </div>
+                      </div>
+
+                      {qtyError && (
+                        <p className="text-xs text-destructive">{qtyError}</p>
+                      )}
+
+                      {/* Row 2: Price + Line Total */}
+                      <div className="flex items-end justify-between gap-3">
+                        <div className="flex-1">
+                          <Label className="text-xs text-muted-foreground">
+                            ক্রয় দর (৳)
+                          </Label>
+                          <Input
+                            inputMode="decimal"
+                            value={line.unitPrice}
+                            onChange={(e) =>
+                              handleLineChange(
+                                index,
+                                "unitPrice",
+                                e.target.value,
+                              )
+                            }
+                            placeholder="0.00"
+                            disabled={isPending}
+                            className="h-10 tabular-nums"
+                          />
+                        </div>
+                        <div className="text-right">
+                          <span className="block text-xs text-muted-foreground">
+                            মোট
+                          </span>
+                          <span className="inline-block py-2 text-base font-bold whitespace-nowrap tabular-nums">
+                            {formatBDT(lineTotal)}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Collapsible Sale Price Editor on Mobile */}
+                      <div className="border-t pt-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPricePanelOpen((prev) => ({
+                              ...prev,
+                              [line.key]: !isPriceOpen,
+                            }))
+                          }
+                          className="flex w-full items-center justify-between py-1 text-xs font-medium text-muted-foreground"
+                        >
+                          <span className="inline-flex items-center gap-1.5">
+                            {isPriceOpen ? (
+                              <ChevronDown className="size-3.5" />
+                            ) : (
+                              <ChevronRight className="size-3.5" />
+                            )}
+                            <Tag className="size-3" />
+                            বিক্রয় মূল্য সেট করুন
+                          </span>
+                          {hasNoSalePriceYet && (
+                            <Badge
+                              variant="outline"
+                              className="h-4 border-amber-500 px-1.5 text-[10px] text-amber-700"
+                            >
+                              সেট নেই
+                            </Badge>
+                          )}
+                        </button>
+
+                        {isPriceOpen && (
+                          <div className="mt-2 space-y-2">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-xs text-muted-foreground">
+                                দ্রুত লাভ:
+                              </span>
+                              {[10, 15, 20].map((pct) => (
+                                <Button
+                                  key={pct}
+                                  type="button"
+                                  variant="outline"
+                                  size="xs"
+                                  disabled={
+                                    isPending || landedCostPerBase.lte(0)
+                                  }
+                                  onClick={() =>
+                                    handleApplyQuickMarkup(
+                                      product,
+                                      landedCostPerBase,
+                                      pct,
+                                    )
+                                  }
+                                  className="h-8 px-2.5 text-xs tabular-nums"
+                                >
+                                  +{toBanglaDigits(String(pct))}%
+                                </Button>
+                              ))}
+                            </div>
+
+                            {product.units.map((u) => {
+                              const key = `${product.id}::${u.unitId}`;
+                              const currentVal =
+                                key in salePriceOverrides
+                                  ? (salePriceOverrides[key] ?? "")
+                                  : u.salePrice
+                                    ? toDec(u.salePrice).toString()
+                                    : "";
+                              const unitLandedCost = computeUnitLandedCost(
+                                landedCostPerBase,
+                                u.factor,
+                              );
+                              const hasSaleInput = currentVal.trim() !== "";
+                              const saleDec = safeDec(currentVal);
+                              const profitPct = hasSaleInput
+                                ? computeProfitPctOverCost(
+                                    saleDec,
+                                    unitLandedCost,
+                                  )
+                                : null;
+                              const isBelowCost =
+                                hasSaleInput &&
+                                unitLandedCost.gt(0) &&
+                                saleDec.lt(unitLandedCost);
+
+                              return (
+                                <div
+                                  key={u.unitId}
+                                  className="space-y-1 rounded-md border bg-background p-2.5 text-xs"
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="font-medium">
+                                      {u.nameBn} (৳)
+                                    </span>
+                                    <Input
+                                      inputMode="decimal"
+                                      value={currentVal}
+                                      onChange={(e) =>
+                                        handleSalePriceChange(
+                                          product.id,
+                                          u.unitId,
+                                          e.target.value,
+                                        )
+                                      }
+                                      placeholder="0"
+                                      disabled={isPending}
+                                      className="h-9 w-28 text-right tabular-nums"
+                                    />
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] tabular-nums">
+                                    <span className="text-muted-foreground">
+                                      ক্রয়: {formatBDTBn(unitLandedCost)}
+                                    </span>
+                                    {profitPct !== null && (
+                                      <span
+                                        className={
+                                          isBelowCost
+                                            ? "font-medium text-destructive"
+                                            : "font-medium text-emerald-700 dark:text-emerald-400"
+                                        }
+                                      >
+                                        · লাভ {toBanglaDigits(profitPct.toFixed(1))}%
+                                      </span>
+                                    )}
+                                    {isBelowCost && (
+                                      <span className="font-medium text-destructive">
+                                        · ক্রয়মূল্যের চেয়ে কম
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Desktop Table (md+) */}
+              <div className="hidden overflow-x-auto md:block">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -1318,7 +1669,8 @@ export function PurchaseForm({
                   })}
                 </TableBody>
               </Table>
-            </div>
+              </div>
+            </>
           )}
         </CardContent>
       </Card>
@@ -1503,7 +1855,7 @@ export function PurchaseForm({
               </span>
             </div>
 
-            <div className="flex flex-col gap-2 pt-3 sm:flex-row sm:justify-end">
+            <div className="hidden gap-2 pt-3 md:flex md:justify-end">
               {!isPostedEdit && (
                 <Button
                   type="button"
@@ -1540,6 +1892,46 @@ export function PurchaseForm({
             </div>
           </CardContent>
         </Card>
+      </div>
+
+      {/* Mobile Sticky Bottom Save Bar (< md) */}
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t bg-background/95 px-4 pt-2.5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-[0_-4px_12px_rgba(0,0,0,0.06)] backdrop-blur md:hidden">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-[11px] text-muted-foreground">সর্বমোট</p>
+            <p className="truncate text-lg font-bold whitespace-nowrap tabular-nums">
+              {formatBDT(totalDec)}
+            </p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            {!isPostedEdit && (
+              <Button
+                type="button"
+                variant="outline"
+                className="h-11 px-3"
+                disabled={isPending}
+                onClick={() => handleSave("DRAFT")}
+              >
+                {isPending && submittingStatus === "DRAFT" ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  "খসড়া"
+                )}
+              </Button>
+            )}
+            <Button
+              type="button"
+              className="h-11 px-4 font-semibold"
+              disabled={isPending}
+              onClick={() => handleSave("POSTED")}
+            >
+              {isPending && submittingStatus === "POSTED" ? (
+                <Loader2 className="mr-1.5 size-4 animate-spin" />
+              ) : null}
+              {isPostedEdit ? "সংশোধন সেভ" : "সেভ ও পোস্ট"}
+            </Button>
+          </div>
+        </div>
       </div>
     </div>
   );

@@ -18,12 +18,14 @@ import {
   toDec,
   type DecimalInput,
 } from "@/lib/money";
+import { computeProfitPctOverCost } from "@/lib/purchase-pricing";
 import {
   buildRevisionChanges,
   type RevisionHistoryEntry,
   type RevisionLineSnapshot,
   type RevisionSnapshotData,
 } from "@/lib/revision-utils";
+import { digitVariants, tokenizeQuery } from "@/lib/search-utils";
 import { writeAuditLog } from "@/lib/services/audit";
 import { smartSearchProducts } from "@/lib/services/product-search";
 import { computeNewWeightedAvg } from "@/lib/services/purchase";
@@ -1563,6 +1565,10 @@ export interface PosProductOption {
   minStock: string;
   stockDisplay: string;
   isLowStock: boolean;
+  /** Strictly omitted for CASHIER on the server */
+  avgCost?: string;
+  defaultUnitCost?: string;
+  defaultUnitMarginPct?: string | null;
   defaultSalePrice: string | null;
   defaultSaleUnitNameBn: string;
   units: Array<{
@@ -1600,6 +1606,7 @@ const POS_PRODUCT_SELECT = {
   baseUnitId: true,
   stockQty: true,
   minStock: true,
+  avgCost: true,
   brand: { select: { name: true } },
   category: { select: { name: true } },
   baseUnit: { select: { id: true, nameBn: true, dimension: true } },
@@ -1630,6 +1637,7 @@ type PosProductRow = Prisma.ProductGetPayload<{
 function mapPosProducts(
   rows: PosProductRow[],
   useBaseAsDefaultSale: boolean,
+  includeCost: boolean,
 ): PosProductOption[] {
   return rows.map((p) => {
     const stockDec = toDec(p.stockQty);
@@ -1663,7 +1671,7 @@ function mapPosProducts(
       (u) => u.unitId === defaultSalePu?.unitId,
     );
 
-    return {
+    const item: PosProductOption = {
       id: p.id,
       sku: p.sku,
       barcode: p.barcode,
@@ -1681,24 +1689,43 @@ function mapPosProducts(
       defaultSaleUnitNameBn: defaultUnitObj?.nameBn ?? p.baseUnit.nameBn,
       units,
     };
+
+    if (includeCost) {
+      const avgCostStr = round2(p.avgCost).toFixed(2);
+      const defaultFactor = defaultSalePu?.factor ?? 1;
+      const defaultUnitCostDec = round2(mul(p.avgCost, defaultFactor));
+      const marginDec =
+        item.defaultSalePrice !== null
+          ? computeProfitPctOverCost(item.defaultSalePrice, defaultUnitCostDec)
+          : null;
+      item.avgCost = avgCostStr;
+      item.defaultUnitCost = defaultUnitCostDec.toFixed(2);
+      item.defaultUnitMarginPct = marginDec ? marginDec.toFixed(1) : null;
+    }
+
+    return item;
   });
 }
 
 export async function searchPosProducts(
   query: string,
   limit = 20,
+  actorRole: Role = "CASHIER",
 ): Promise<PosProductOption[]> {
   return smartSearchProducts(query, {
     mode: "pos",
     activeOnly: true,
     limit,
+    actorRole,
   });
 }
 
 export async function getPosProductsByIds(
   ids: string[],
+  actorRole: Role = "CASHIER",
 ): Promise<PosProductOption[]> {
   if (ids.length === 0) return [];
+  const includeCost = actorRole === "OWNER" || actorRole === "MANAGER";
   const [rows, setting] = await Promise.all([
     db.product.findMany({
       where: { id: { in: ids } },
@@ -1706,10 +1733,16 @@ export async function getPosProductsByIds(
     }),
     db.setting.findFirst({ select: { defaultSaleUnitMode: true } }),
   ]);
-  return mapPosProducts(rows, setting?.defaultSaleUnitMode === "BASE_UNIT");
+  return mapPosProducts(
+    rows,
+    setting?.defaultSaleUnitMode === "BASE_UNIT",
+    includeCost,
+  );
 }
 
-export async function getPosOptions(): Promise<{
+export async function getPosOptions(
+  actorRole: Role = "CASHIER",
+): Promise<{
   products: PosProductOption[];
   topProductIds: string[];
   customers: PosCustomerOption[];
@@ -1717,6 +1750,7 @@ export async function getPosOptions(): Promise<{
   allowNegativeStock: boolean;
   cashierMaxDiscountPct: string;
 }> {
+  const includeCost = actorRole === "OWNER" || actorRole === "MANAGER";
   const [initialProducts, topSoldGroups, customers, accounts, setting] =
     await Promise.all([
       db.product.findMany({
@@ -1772,7 +1806,11 @@ export async function getPosOptions(): Promise<{
 
   const allLoadedRows = [...initialProducts, ...extraTopProducts];
   const useBaseAsDefaultSale = setting?.defaultSaleUnitMode === "BASE_UNIT";
-  const mappedProducts = mapPosProducts(allLoadedRows, useBaseAsDefaultSale);
+  const mappedProducts = mapPosProducts(
+    allLoadedRows,
+    useBaseAsDefaultSale,
+    includeCost,
+  );
 
   const activeSet = new Set(mappedProducts.map((p) => p.id));
   const rankedIds = topSoldGroups
@@ -1873,9 +1911,17 @@ export async function listSales(
 
   const search = params.search?.trim();
   if (search) {
-    andConditions.push({
-      invoiceNo: { contains: search, mode: "insensitive" },
-    });
+    const tokens = tokenizeQuery(search);
+    for (const tok of tokens) {
+      const variants = digitVariants(tok);
+      andConditions.push({
+        OR: variants.flatMap((v) => [
+          { invoiceNo: { contains: v, mode: "insensitive" } },
+          { customer: { name: { contains: v, mode: "insensitive" } } },
+          { customer: { phone: { contains: v, mode: "insensitive" } } },
+        ]),
+      });
+    }
   }
 
   const where: Prisma.SaleWhereInput = { AND: andConditions };

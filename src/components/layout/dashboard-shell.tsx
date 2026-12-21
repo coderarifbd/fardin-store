@@ -24,6 +24,7 @@ import {
   ShoppingCart,
   Store,
   Truck,
+  User,
   UserCheck,
   Users,
   Wallet,
@@ -32,6 +33,13 @@ import { logoutAction } from "@/actions/auth";
 import { ExpenseFormDialog } from "@/components/forms/expense-form-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   Sheet,
   SheetContent,
@@ -181,7 +189,7 @@ export function DashboardShell({
               type="button"
               variant="ghost"
               size="icon"
-              className="md:hidden"
+              className="size-11 md:hidden"
               onClick={() => setMobileOpen(true)}
               aria-label="মেনু খুলুন"
             >
@@ -204,17 +212,73 @@ export function DashboardShell({
               )}
             </Button>
 
-            <span className="truncate text-sm font-semibold sm:text-base">
+            <span className="truncate text-base font-bold sm:font-semibold">
               {shopName}
             </span>
 
-            <span className="hidden items-center gap-1.5 rounded-md bg-muted px-2.5 py-1 text-xs text-muted-foreground lg:inline-flex">
+            <span className="hidden items-center gap-1.5 rounded-md bg-muted px-2.5 py-1 text-xs text-muted-foreground sm:inline-flex">
               <CalendarDays className="size-3.5" />
               {currentDateBn}
             </span>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+          {/* Mobile right action: compact user menu icon (hamburger + shop name + user icon) */}
+          <div className="flex shrink-0 items-center gap-1 sm:hidden">
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="size-11"
+                    aria-label="ইউজার মেনু"
+                  />
+                }
+              >
+                <User className="size-5" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-52">
+                <div className="px-2.5 py-2">
+                  <p className="truncate text-sm font-semibold">{user.name}</p>
+                  <Badge variant="secondary" className="mt-1 text-[11px]">
+                    {ROLE_LABELS_BN[user.role]}
+                  </Badge>
+                </div>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onClick={() => setQuickExpenseOpen(true)}
+                  className="min-h-10"
+                >
+                  <Plus className="mr-2 size-4" />
+                  দ্রুত খরচ যোগ করুন
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  render={<Link href="/me" />}
+                  className="min-h-10"
+                >
+                  <UserCheck className="mr-2 size-4" />
+                  আমার হাজিরা ও বেতন
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onClick={handleLogout}
+                  disabled={isLoggingOut}
+                  className="min-h-10 text-destructive focus:text-destructive"
+                >
+                  {isLoggingOut ? (
+                    <Loader2 className="mr-2 size-4 animate-spin" />
+                  ) : (
+                    <LogOut className="mr-2 size-4" />
+                  )}
+                  লগআউট
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+
+          {/* Tablet/Desktop right actions */}
+          <div className="hidden shrink-0 items-center gap-2 sm:flex sm:gap-3">
             <Button
               type="button"
               variant="secondary"
@@ -231,7 +295,7 @@ export function DashboardShell({
               title="আমার হাজিরা ও বেতন স্লিপ"
               className="flex items-center gap-1.5 rounded-md px-1.5 py-1 text-right transition-colors hover:bg-muted"
             >
-              <span className="max-w-[96px] truncate text-sm font-medium sm:max-w-[160px]">
+              <span className="max-w-[120px] truncate text-sm font-medium lg:max-w-[180px]">
                 {user.name}
               </span>
               <Badge variant="secondary">{ROLE_LABELS_BN[user.role]}</Badge>
@@ -250,18 +314,12 @@ export function DashboardShell({
               ) : (
                 <LogOut className="size-4" />
               )}
-              <span className="hidden sm:inline">লগআউট</span>
+              <span>লগআউট</span>
             </Button>
           </div>
         </header>
 
-        {/* Mobile date strip */}
-        <div className="flex items-center gap-1.5 border-b bg-background px-4 py-1.5 text-xs text-muted-foreground lg:hidden print:hidden">
-          <CalendarDays className="size-3.5" />
-          <span>{currentDateBn}</span>
-        </div>
-
-        <main className="flex-1 p-4 md:p-6 print:p-0">{children}</main>
+        <main className="flex-1 p-3 sm:p-4 md:p-6 print:p-0">{children}</main>
       </div>
 
       <ExpenseFormDialog

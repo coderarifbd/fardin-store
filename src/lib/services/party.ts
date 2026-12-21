@@ -3,6 +3,7 @@ import type { Prisma, Role } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import type { DateRange } from "@/lib/dates";
 import { isZero, round2, toDec } from "@/lib/money";
+import { digitVariants, tokenizeQuery } from "@/lib/search-utils";
 import { writeAuditLog } from "@/lib/services/audit";
 import {
   getCustomerLedger,
@@ -73,12 +74,17 @@ export async function listSuppliers(
 
   const search = params.search?.trim();
   if (search) {
-    andConditions.push({
-      OR: [
-        { name: { contains: search, mode: "insensitive" } },
-        { phone: { contains: search, mode: "insensitive" } },
-      ],
-    });
+    const tokens = tokenizeQuery(search);
+    for (const tok of tokens) {
+      const variants = digitVariants(tok);
+      andConditions.push({
+        OR: variants.flatMap((v) => [
+          { name: { contains: v, mode: "insensitive" } },
+          { phone: { contains: v, mode: "insensitive" } },
+          { address: { contains: v, mode: "insensitive" } },
+        ]),
+      });
+    }
   }
 
   if (params.dueOnly) {
@@ -299,12 +305,17 @@ export async function listCustomers(
 
   const search = params.search?.trim();
   if (search) {
-    andConditions.push({
-      OR: [
-        { name: { contains: search, mode: "insensitive" } },
-        { phone: { contains: search, mode: "insensitive" } },
-      ],
-    });
+    const tokens = tokenizeQuery(search);
+    for (const tok of tokens) {
+      const variants = digitVariants(tok);
+      andConditions.push({
+        OR: variants.flatMap((v) => [
+          { name: { contains: v, mode: "insensitive" } },
+          { phone: { contains: v, mode: "insensitive" } },
+          { address: { contains: v, mode: "insensitive" } },
+        ]),
+      });
+    }
   }
 
   if (params.dueOnly) {

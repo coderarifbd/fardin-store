@@ -10,7 +10,6 @@ import {
   Loader2,
   Minus,
   Plus,
-  Search,
   SlidersHorizontal,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -32,6 +31,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { SearchInput } from "@/components/ui/search-input";
 import {
   Select,
   SelectContent,
@@ -330,50 +330,50 @@ export function StockAdjustForm({
                   <ChevronsUpDown className="ml-2 size-4 shrink-0 opacity-50" />
                 </PopoverTrigger>
                 <PopoverContent className="w-[var(--anchor-width)] p-2" align="start">
-                  <div className="relative mb-2">
-                    <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-                    <Input
-                      value={productQuery}
-                      onChange={(e) => {
-                        setProductQuery(e.target.value);
-                        setHighlightedIdx(0);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === "ArrowDown") {
-                          e.preventDefault();
-                          setHighlightedIdx((prev) =>
-                            filteredProducts.length > 0
-                              ? (prev + 1) % filteredProducts.length
-                              : 0,
-                          );
-                        } else if (e.key === "ArrowUp") {
-                          e.preventDefault();
-                          setHighlightedIdx((prev) =>
-                            filteredProducts.length > 0
-                              ? (prev - 1 + filteredProducts.length) %
-                                filteredProducts.length
-                              : 0,
-                          );
-                        } else if (e.key === "Enter") {
-                          e.preventDefault();
-                          const target =
-                            filteredProducts[highlightedIdx] ??
-                            filteredProducts[0];
-                          if (target) handleSelectProduct(target);
-                        } else if (e.key === "Escape") {
-                          e.preventDefault();
-                          setProductPickerOpen(false);
-                        }
-                      }}
-                      placeholder="নাম, ব্র্যান্ড, SKU বা বারকোড লিখুন..."
-                      className="h-8 pl-8 text-xs"
-                      autoFocus
-                    />
-                  </div>
+                  <SearchInput
+                    value={productQuery}
+                    onValueChange={(next) => {
+                      setProductQuery(next);
+                      setHighlightedIdx(0);
+                      if (next.trim() === "") setRemoteState(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "ArrowDown") {
+                        e.preventDefault();
+                        setHighlightedIdx((prev) =>
+                          filteredProducts.length > 0
+                            ? (prev + 1) % filteredProducts.length
+                            : 0,
+                        );
+                      } else if (e.key === "ArrowUp") {
+                        e.preventDefault();
+                        setHighlightedIdx((prev) =>
+                          filteredProducts.length > 0
+                            ? (prev - 1 + filteredProducts.length) %
+                              filteredProducts.length
+                            : 0,
+                        );
+                      } else if (e.key === "Enter") {
+                        e.preventDefault();
+                        const target =
+                          filteredProducts[highlightedIdx] ??
+                          filteredProducts[0];
+                        if (target) handleSelectProduct(target);
+                      } else if (e.key === "Escape") {
+                        e.preventDefault();
+                        setProductPickerOpen(false);
+                      }
+                    }}
+                    placeholder="পণ্য খুঁজুন…"
+                    containerClassName="mb-2"
+                    autoFocus
+                  />
                   <div className="max-h-60 overflow-y-auto space-y-0.5">
                     {filteredProducts.length === 0 ? (
                       <p className="py-5 text-center text-xs text-muted-foreground">
-                        কোনো প্রোডাক্ট পাওয়া যায়নি
+                        {trimmedQuery
+                          ? `কোনো ফলাফল নেই — “${trimmedQuery}”`
+                          : "কোনো প্রোডাক্ট পাওয়া যায়নি"}
                       </p>
                     ) : (
                       filteredProducts.map((prod, idx) => (
@@ -382,7 +382,7 @@ export function StockAdjustForm({
                           type="button"
                           onClick={() => handleSelectProduct(prod)}
                           className={cn(
-                            "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm",
+                            "flex min-h-11 w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm",
                             idx === highlightedIdx
                               ? "bg-accent text-accent-foreground"
                               : "hover:bg-muted",

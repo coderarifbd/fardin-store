@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   tableFeatures,
@@ -13,9 +14,9 @@ import {
   CalendarClock,
   FolderKanban,
   Loader2,
+  MoreHorizontal,
   Pencil,
   Plus,
-  Search,
   Wallet,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -38,9 +39,18 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { HighlightedText } from "@/components/ui/highlighted-text";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { LinkButton } from "@/components/ui/link-button";
+import { MobileFilterSheet } from "@/components/ui/mobile-filter-sheet";
+import { SearchInput } from "@/components/ui/search-input";
 import {
   Select,
   SelectContent,
@@ -166,16 +176,12 @@ export function ExpensesView({
     return query ? `/expenses?${query}` : "/expenses";
   };
 
-  const handleFilterSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    router.push(
-      buildUrl({
-        from: fromInput,
-        to: toInput,
-        search: searchInput,
-        page: 1,
-      }),
-    );
+  const activeFilterCount =
+    (initialFilters.categoryId ? 1 : 0) +
+    (canManage && initialFilters.accountId ? 1 : 0);
+
+  const applyDateRange = (nextFrom: string, nextTo: string) => {
+    router.push(buildUrl({ from: nextFrom, to: nextTo, page: 1 }));
   };
 
   const openAddDialog = () => {
@@ -235,7 +241,12 @@ export function ExpensesView({
         id: "category",
         header: "খাত",
         cell: ({ row }) => (
-          <Badge variant="outline">{row.original.categoryName}</Badge>
+          <Badge variant="outline">
+            <HighlightedText
+              text={row.original.categoryName}
+              query={initialFilters.search}
+            />
+          </Badge>
         ),
       },
       {
@@ -265,7 +276,14 @@ export function ExpensesView({
         header: "নোট",
         cell: ({ row }) => (
           <span className="block max-w-xs truncate text-xs text-muted-foreground sm:text-sm">
-            {row.original.note ?? "—"}
+            {row.original.note ? (
+              <HighlightedText
+                text={row.original.note}
+                query={initialFilters.search}
+              />
+            ) : (
+              "—"
+            )}
           </span>
         ),
       },
@@ -333,7 +351,7 @@ export function ExpensesView({
     }
 
     return cols;
-  }, [canManage]);
+  }, [canManage, initialFilters.search]);
 
   const table = useTable({
     features,
@@ -351,8 +369,8 @@ export function ExpensesView({
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
           <h1 className="text-2xl font-bold tracking-tight">খরচ</h1>
           <p className="text-sm text-muted-foreground">
             {canManage
@@ -361,20 +379,63 @@ export function ExpensesView({
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2">
-          {canManage && (
-            <LinkButton variant="outline" href="/expenses/categories">
-              <FolderKanban className="mr-1.5 size-4" />
-              খরচের খাত
-            </LinkButton>
+        <div className="flex items-center gap-2">
+          <div className="hidden items-center gap-2 md:flex">
+            {canManage && (
+              <LinkButton variant="outline" href="/expenses/categories">
+                <FolderKanban className="mr-1.5 size-4" />
+                খরচের খাত
+              </LinkButton>
+            )}
+            {isOwner && (
+              <LinkButton variant="outline" href="/expenses/recurring">
+                <CalendarClock className="mr-1.5 size-4" />
+                নিয়মিত খরচ
+              </LinkButton>
+            )}
+          </div>
+
+          {(canManage || isOwner) && (
+            <div className="md:hidden">
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      className="size-11"
+                      aria-label="অন্যান্য অপশন"
+                    />
+                  }
+                >
+                  <MoreHorizontal className="size-5" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-48">
+                  {canManage && (
+                    <DropdownMenuItem
+                      nativeButton={false}
+                      render={<Link href="/expenses/categories" />}
+                    >
+                      <FolderKanban className="mr-2 size-4" />
+                      খরচের খাত
+                    </DropdownMenuItem>
+                  )}
+                  {isOwner && (
+                    <DropdownMenuItem
+                      nativeButton={false}
+                      render={<Link href="/expenses/recurring" />}
+                    >
+                      <CalendarClock className="mr-2 size-4" />
+                      নিয়মিত খরচ
+                    </DropdownMenuItem>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
           )}
-          {isOwner && (
-            <LinkButton variant="outline" href="/expenses/recurring">
-              <CalendarClock className="mr-1.5 size-4" />
-              নিয়মিত খরচ
-            </LinkButton>
-          )}
-          <Button type="button" onClick={openAddDialog}>
+
+          <Button type="button" onClick={openAddDialog} className="h-11 md:h-9">
             <Plus className="mr-1.5 size-4" />
             নতুন খরচ
           </Button>
@@ -424,27 +485,27 @@ export function ExpensesView({
       )}
 
       {/* Summary Cards & Category Breakdown */}
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3">
         <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>আজকের খরচ</CardDescription>
-            <CardTitle className="tabular-nums text-2xl">
+          <CardHeader className="p-3.5 pb-3 sm:p-6 sm:pb-4">
+            <CardDescription className="text-xs sm:text-sm">আজকের খরচ</CardDescription>
+            <CardTitle className="whitespace-nowrap tabular-nums text-lg font-bold sm:text-2xl">
               {formatBDT(todayTotal)}
             </CardTitle>
           </CardHeader>
         </Card>
         <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>এই মাসের খরচ</CardDescription>
-            <CardTitle className="tabular-nums text-2xl">
+          <CardHeader className="p-3.5 pb-3 sm:p-6 sm:pb-4">
+            <CardDescription className="text-xs sm:text-sm">এই মাসের খরচ</CardDescription>
+            <CardTitle className="whitespace-nowrap tabular-nums text-lg font-bold sm:text-2xl">
               {formatBDT(monthTotal)}
             </CardTitle>
           </CardHeader>
         </Card>
-        <Card>
+        <Card className="col-span-2 lg:col-span-1">
           <CardHeader className="pb-2">
             <CardDescription>নির্বাচিত সময়ে খাত অনুযায়ী খরচ</CardDescription>
-            <CardTitle className="tabular-nums text-lg">
+            <CardTitle className="whitespace-nowrap tabular-nums text-lg">
               মোট: {formatBDT(rangeTotal)}
             </CardTitle>
           </CardHeader>
@@ -461,7 +522,7 @@ export function ExpensesView({
                     <span className="truncate text-muted-foreground">
                       {b.categoryName}
                     </span>
-                    <span className="tabular-nums font-medium">
+                    <span className="whitespace-nowrap tabular-nums font-medium">
                       {formatBDT(b.total)}
                     </span>
                   </div>
@@ -475,97 +536,106 @@ export function ExpensesView({
       {/* Filters */}
       <Card>
         <CardContent className="pt-4">
-          <form
-            onSubmit={handleFilterSubmit}
-            className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between"
-          >
-            <div className="flex flex-wrap items-center gap-2">
-              <Calendar className="size-4 text-muted-foreground" />
-              <Input
-                type="date"
-                value={fromInput}
-                onChange={(e) => setFromInput(e.target.value)}
-                className="w-36"
-              />
-              <span className="text-xs text-muted-foreground">থেকে</span>
-              <Input
-                type="date"
-                value={toInput}
-                onChange={(e) => setToInput(e.target.value)}
-                className="w-36"
-              />
-            </div>
+          <div className="flex items-center gap-2">
+            <SearchInput
+              value={searchInput}
+              onValueChange={setSearchInput}
+              onDebouncedChange={(next) => {
+                router.replace(buildUrl({ search: next, page: 1 }));
+              }}
+              placeholder="খরচ খুঁজুন…"
+              containerClassName="flex-1"
+            />
 
-            <div className="flex flex-wrap items-center gap-2">
-              <Select
-                value={initialFilters.categoryId || "__ALL__"}
-                onValueChange={(v) => {
-                  router.push(
-                    buildUrl({
-                      categoryId: !v || v === "__ALL__" ? "" : v,
-                      page: 1,
-                    }),
-                  );
-                }}
-              >
-                <SelectTrigger className="w-40">
-                  <span className="truncate">{selectedCategoryName}</span>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__ALL__">সব খাত</SelectItem>
-                  {categories.map((cat) => (
-                    <SelectItem key={cat.id} value={cat.id}>
-                      {cat.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+            <MobileFilterSheet
+              activeCount={activeFilterCount}
+              title="খরচ ফিল্টার"
+              onReset={() => {
+                router.push(
+                  buildUrl({ categoryId: "", accountId: "", page: 1 }),
+                );
+              }}
+            >
+              <div className="flex flex-col gap-2 md:flex-row md:items-center">
+                <div className="flex items-center gap-1.5">
+                  <Calendar className="hidden size-4 text-muted-foreground md:block" />
+                  <Input
+                    type="date"
+                    value={fromInput}
+                    onChange={(e) => {
+                      setFromInput(e.target.value);
+                      applyDateRange(e.target.value, toInput);
+                    }}
+                    className="flex-1 md:w-36"
+                  />
+                  <span className="text-xs text-muted-foreground">থেকে</span>
+                  <Input
+                    type="date"
+                    value={toInput}
+                    onChange={(e) => {
+                      setToInput(e.target.value);
+                      applyDateRange(fromInput, e.target.value);
+                    }}
+                    className="flex-1 md:w-36"
+                  />
+                </div>
 
-              {canManage && (
                 <Select
-                  value={initialFilters.accountId || "__ALL__"}
+                  value={initialFilters.categoryId || "__ALL__"}
                   onValueChange={(v) => {
                     router.push(
                       buildUrl({
-                        accountId: !v || v === "__ALL__" ? "" : v,
+                        categoryId: !v || v === "__ALL__" ? "" : v,
                         page: 1,
                       }),
                     );
                   }}
                 >
-                  <SelectTrigger className="w-36">
-                    <span className="truncate">{selectedAccountName}</span>
+                  <SelectTrigger className="w-full md:w-40">
+                    <span className="truncate">{selectedCategoryName}</span>
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="__ALL__">সব অ্যাকাউন্ট</SelectItem>
-                    {accounts.map((acc) => (
-                      <SelectItem key={acc.id} value={acc.id}>
-                        {acc.name}
+                    <SelectItem value="__ALL__">সব খাত</SelectItem>
+                    {categories.map((cat) => (
+                      <SelectItem key={cat.id} value={cat.id}>
+                        {cat.name}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
-              )}
 
-              <div className="relative w-44">
-                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  value={searchInput}
-                  onChange={(e) => setSearchInput(e.target.value)}
-                  placeholder="নোট খুঁজুন..."
-                  className="pl-8"
-                />
+                {canManage && (
+                  <Select
+                    value={initialFilters.accountId || "__ALL__"}
+                    onValueChange={(v) => {
+                      router.push(
+                        buildUrl({
+                          accountId: !v || v === "__ALL__" ? "" : v,
+                          page: 1,
+                        }),
+                      );
+                    }}
+                  >
+                    <SelectTrigger className="w-full md:w-36">
+                      <span className="truncate">{selectedAccountName}</span>
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__ALL__">সব অ্যাকাউন্ট</SelectItem>
+                      {accounts.map((acc) => (
+                        <SelectItem key={acc.id} value={acc.id}>
+                          {acc.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
               </div>
-
-              <Button type="submit" variant="secondary">
-                ফিল্টার
-              </Button>
-            </div>
-          </form>
+            </MobileFilterSheet>
+          </div>
         </CardContent>
       </Card>
 
-      {/* Expenses Table */}
+      {/* Expenses Table / Mobile Cards */}
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="flex items-center gap-2 text-base">
@@ -575,51 +645,155 @@ export function ExpensesView({
         </CardHeader>
         <CardContent>
           {items.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-12 text-center text-muted-foreground">
+            <div className="flex flex-col items-center justify-center py-12 text-center text-muted-foreground px-4">
               <Wallet className="mb-2 size-10 opacity-40" />
-              <p className="text-sm font-medium">কোনো খরচ পাওয়া যায়নি</p>
+              <p className="text-sm font-medium">
+                {initialFilters.search.trim()
+                  ? `কোনো ফলাফল নেই — “${initialFilters.search.trim()}”`
+                  : "কোনো খরচ পাওয়া যায়নি"}
+              </p>
               <p className="text-xs">তারিখ বা ফিল্টার পরিবর্তন করে দেখুন</p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  {table.getHeaderGroups().map((hg) => (
-                    <TableRow key={hg.id}>
-                      {hg.headers.map((header) => (
-                        <TableHead key={header.id}>
-                          {header.isPlaceholder ? null : (
-                            <table.FlexRender header={header} />
-                          )}
-                        </TableHead>
-                      ))}
+            <>
+              {/* Mobile Stacked Cards (< md) */}
+              <div className="space-y-2.5 md:hidden">
+                {items.map((item) => (
+                  <div
+                    key={item.id}
+                    className="rounded-lg border bg-card p-3.5 space-y-2"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge variant="outline" className="text-xs">
+                            <HighlightedText
+                              text={item.categoryName}
+                              query={initialFilters.search}
+                            />
+                          </Badge>
+                          <Badge
+                            variant={
+                              item.status === "POSTED"
+                                ? "secondary"
+                                : "destructive"
+                            }
+                            className="text-[10px]"
+                          >
+                            {STATUS_LABELS_BN[item.status]}
+                          </Badge>
+                        </div>
+                        {item.note && (
+                          <p className="mt-1 break-words text-sm">
+                            <HighlightedText
+                              text={item.note}
+                              query={initialFilters.search}
+                            />
+                          </p>
+                        )}
+                        <p className="mt-0.5 text-xs text-muted-foreground">
+                          {formatDateBn(item.date)} · {item.accountName} ·{" "}
+                          {item.createdByName}
+                        </p>
+                      </div>
+
+                      {canManage && (item.canEdit || item.canCancel) && (
+                        <DropdownMenu>
+                          <DropdownMenuTrigger
+                            render={
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                className="size-10 shrink-0 -mr-1.5 -mt-1"
+                                aria-label="অ্যাকশন"
+                              />
+                            }
+                          >
+                            <MoreHorizontal className="size-5" />
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="w-40">
+                            {item.canEdit && (
+                              <DropdownMenuItem
+                                onClick={() => openEditDialog(item)}
+                              >
+                                <Pencil className="mr-2 size-4" />
+                                সম্পাদনা
+                              </DropdownMenuItem>
+                            )}
+                            {item.canCancel && (
+                              <DropdownMenuItem
+                                onClick={() => {
+                                  setCancelTarget(item);
+                                  setCancelReason("");
+                                }}
+                                className="text-destructive focus:text-destructive"
+                              >
+                                <Ban className="mr-2 size-4" />
+                                বাতিল করুন
+                              </DropdownMenuItem>
+                            )}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      )}
+                    </div>
+
+                    <div className="flex justify-end border-t pt-2">
+                      <span
+                        className={
+                          item.status === "CANCELLED"
+                            ? "whitespace-nowrap tabular-nums text-sm line-through text-muted-foreground"
+                            : "whitespace-nowrap tabular-nums text-sm font-bold"
+                        }
+                      >
+                        {formatBDT(item.amount)}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop Table (md+) */}
+              <div className="hidden overflow-x-auto md:block">
+                <Table>
+                  <TableHeader>
+                    {table.getHeaderGroups().map((hg) => (
+                      <TableRow key={hg.id}>
+                        {hg.headers.map((header) => (
+                          <TableHead key={header.id}>
+                            {header.isPlaceholder ? null : (
+                              <table.FlexRender header={header} />
+                            )}
+                          </TableHead>
+                        ))}
+                      </TableRow>
+                    ))}
+                  </TableHeader>
+                  <TableBody>
+                    {table.getRowModel().rows.map((row) => (
+                      <TableRow key={row.id}>
+                        {row.getAllCells().map((cell) => (
+                          <TableCell key={cell.id}>
+                            <table.FlexRender cell={cell} />
+                          </TableCell>
+                        ))}
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                  <TableFooter>
+                    <TableRow>
+                      <TableCell colSpan={2} className="text-right font-bold">
+                        মোট (পোস্টেড খরচ):
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums font-bold">
+                        {formatBDT(rangeTotal)}
+                      </TableCell>
+                      <TableCell colSpan={canManage ? 5 : 4} />
                     </TableRow>
-                  ))}
-                </TableHeader>
-                <TableBody>
-                  {table.getRowModel().rows.map((row) => (
-                    <TableRow key={row.id}>
-                      {row.getAllCells().map((cell) => (
-                        <TableCell key={cell.id}>
-                          <table.FlexRender cell={cell} />
-                        </TableCell>
-                      ))}
-                    </TableRow>
-                  ))}
-                </TableBody>
-                <TableFooter>
-                  <TableRow>
-                    <TableCell colSpan={2} className="text-right font-bold">
-                      মোট (পোস্টেড খরচ):
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums font-bold">
-                      {formatBDT(rangeTotal)}
-                    </TableCell>
-                    <TableCell colSpan={canManage ? 5 : 4} />
-                  </TableRow>
-                </TableFooter>
-              </Table>
-            </div>
+                  </TableFooter>
+                </Table>
+              </div>
+            </>
           )}
 
           {totalPages > 1 && (

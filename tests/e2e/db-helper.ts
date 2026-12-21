@@ -407,6 +407,244 @@ async function main() {
     return;
   }
 
+  if (cmd === "setup-mobile") {
+    const {
+      ownerPhone,
+      ownerPass,
+      cashierPhone,
+      cashierPass,
+      runTag,
+    } = payload;
+
+    const [ownerHash, cashierHash] = await Promise.all([
+      bcrypt.hash(ownerPass, 10),
+      bcrypt.hash(cashierPass, 10),
+    ]);
+
+    await db.loginAttempt.deleteMany({
+      where: { phone: { in: [ownerPhone, cashierPhone] } },
+    });
+
+    const owner = await db.user.upsert({
+      where: { phone: ownerPhone },
+      update: {
+        name: "E2E মোবাইল মালিক",
+        passwordHash: ownerHash,
+        role: "OWNER",
+        isActive: true,
+      },
+      create: {
+        name: "E2E মোবাইল মালিক",
+        phone: ownerPhone,
+        passwordHash: ownerHash,
+        role: "OWNER",
+        isActive: true,
+      },
+    });
+
+    const cashier = await db.user.upsert({
+      where: { phone: cashierPhone },
+      update: {
+        name: "E2E মোবাইল ক্যাশিয়ার",
+        passwordHash: cashierHash,
+        role: "CASHIER",
+        isActive: true,
+      },
+      create: {
+        name: "E2E মোবাইল ক্যাশিয়ার",
+        phone: cashierPhone,
+        passwordHash: cashierHash,
+        role: "CASHIER",
+        isActive: true,
+      },
+    });
+
+    const accounts = await db.account.findMany({
+      select: { id: true, balance: true },
+    });
+    const baselineAccounts = Object.fromEntries(
+      accounts.map((a) => [a.id, a.balance.toFixed(2)]),
+    );
+
+    const pieceUnit = await db.unit.findFirst({ where: { name: "piece" } });
+    const boxUnit = await db.unit.findFirst({ where: { name: "box" } });
+    if (!pieceUnit || !boxUnit) {
+      throw new Error("Required seeded units (piece, box) missing");
+    }
+
+    let createdCategoryId: string | null = null;
+    let cat = await db.category.findFirst({ select: { id: true } });
+    if (!cat) {
+      cat = await db.category.create({
+        data: { name: `ই২ই লাইট ${runTag}` },
+        select: { id: true },
+      });
+      createdCategoryId = cat.id;
+    }
+
+    let createdBrandId: string | null = null;
+    let brand = await db.brand.findFirst({
+      where: { name: { equals: "Ericson", mode: "insensitive" } },
+      select: { id: true },
+    });
+    if (!brand) {
+      brand = await db.brand.create({
+        data: { name: "Ericson" },
+        select: { id: true },
+      });
+      createdBrandId = brand.id;
+    }
+
+    const sku = `M-${runTag}`;
+    const product = await db.product.create({
+      data: {
+        sku,
+        name: `Ericson 12W AC-DC Light ${runTag}`,
+        nameBn: `এরিকসন ১২W এসি ডিসি লাইট ${runTag}`,
+        categoryId: cat.id,
+        brandId: brand.id,
+        baseUnitId: pieceUnit.id,
+        stockQty: "50.000",
+        avgCost: "180.00",
+        minStock: "5.000",
+        isActive: true,
+        productUnits: {
+          create: [
+            {
+              unitId: pieceUnit.id,
+              factor: "1",
+              salePrice: "250.00",
+              purchasePrice: "180.00",
+              isDefaultSale: true,
+              isDefaultPurchase: false,
+            },
+            {
+              unitId: boxUnit.id,
+              factor: "10",
+              salePrice: "2400.00",
+              purchasePrice: "1750.00",
+              isDefaultSale: false,
+              isDefaultPurchase: true,
+            },
+          ],
+        },
+        stockMovements: {
+          create: {
+            date: new Date(),
+            type: "OPENING",
+            qtyBase: "50.000",
+            costPerBase: "180.00",
+            balanceAfter: "50.000",
+            note: "E2E mobile opening",
+            createdById: owner.id,
+          },
+        },
+      },
+      select: { id: true, sku: true, nameBn: true },
+    });
+
+    console.log(
+      JSON.stringify({
+        ownerId: owner.id,
+        cashierId: cashier.id,
+        productId: product.id,
+        productSku: product.sku,
+        productNameBn: product.nameBn,
+        createdCategoryId,
+        createdBrandId,
+        baselineAccounts,
+      }),
+    );
+    return;
+  }
+
+  if (cmd === "cleanup-mobile") {
+    const {
+      ownerId,
+      cashierId,
+      ownerPhone,
+      cashierPhone,
+      productId,
+      createdCategoryId,
+      createdBrandId,
+      baselineAccounts,
+    } = payload;
+
+    const actorIds = [ownerId, cashierId].filter(Boolean) as string[];
+
+    await db.$transaction(async (tx) => {
+      const sales = actorIds.length
+        ? await tx.sale.findMany({
+            where: { createdById: { in: actorIds } },
+            select: { id: true },
+          })
+        : [];
+      const saleIds = sales.map((s) => s.id);
+
+      const txns = await tx.transaction.findMany({
+        where: {
+          OR: [
+            ...(actorIds.length ? [{ createdById: { in: actorIds } }] : []),
+            ...(saleIds.length ? [{ refId: { in: saleIds } }] : []),
+          ],
+        },
+        select: { id: true },
+      });
+      if (txns.length > 0) {
+        await tx.paymentAllocation.deleteMany({
+          where: { transactionId: { in: txns.map((t) => t.id) } },
+        });
+        await tx.transaction.deleteMany({
+          where: { id: { in: txns.map((t) => t.id) } },
+        });
+      }
+
+      if (saleIds.length > 0) {
+        await tx.saleRevision.deleteMany({ where: { saleId: { in: saleIds } } });
+        await tx.saleItem.deleteMany({ where: { saleId: { in: saleIds } } });
+        await tx.sale.deleteMany({ where: { id: { in: saleIds } } });
+      }
+
+      if (productId) {
+        await tx.stockMovement.deleteMany({ where: { productId } });
+        await tx.productUnit.deleteMany({ where: { productId } });
+        await tx.product.deleteMany({ where: { id: productId } });
+      }
+
+      if (createdBrandId) {
+        await tx.brand.deleteMany({ where: { id: createdBrandId } });
+      }
+      if (createdCategoryId) {
+        await tx.category.deleteMany({ where: { id: createdCategoryId } });
+      }
+
+      if (actorIds.length > 0) {
+        await tx.auditLog.deleteMany({ where: { userId: { in: actorIds } } });
+      }
+      const phones = [ownerPhone, cashierPhone].filter(Boolean) as string[];
+      if (phones.length > 0) {
+        await tx.loginAttempt.deleteMany({ where: { phone: { in: phones } } });
+      }
+      if (actorIds.length > 0) {
+        await tx.user.deleteMany({ where: { id: { in: actorIds } } });
+      }
+
+      if (baselineAccounts && typeof baselineAccounts === "object") {
+        for (const [accId, bal] of Object.entries(
+          baselineAccounts as Record<string, string>,
+        )) {
+          await tx.account.update({
+            where: { id: accId },
+            data: { balance: bal },
+          });
+        }
+      }
+    });
+
+    console.log(JSON.stringify({ ok: true }));
+    return;
+  }
+
   throw new Error(`Unknown command: ${cmd}`);
 }
 

@@ -3,8 +3,10 @@ import { Prisma, type Role } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { dhakaNow } from "@/lib/dates";
 import { mul, round2, toDec } from "@/lib/money";
+import { computeProfitPctOverCost } from "@/lib/purchase-pricing";
 import {
   digitVariants,
+  expandSearchTokenVariants,
   normalizeCompactCode,
   normalizeSearchText,
   rankProductMatches,
@@ -21,7 +23,7 @@ export interface SmartSearchProductUnit {
   allowFraction: boolean;
   salePrice: string | null;
   computedSalePrice: string | null;
-  purchasePrice: string | null;
+  purchasePrice?: string | null;
   isDefaultSale: boolean;
   isDefaultPurchase: boolean;
 }
@@ -40,7 +42,12 @@ export interface SmartSearchProductResult {
   minStock: string;
   stockDisplay: string;
   isLowStock: boolean;
-  avgCost: string | null;
+  /** Strictly omitted for CASHIER on the server (never serialized to CASHIER) */
+  avgCost?: string;
+  /** Default sale unit landed/avg cost = avgCost * defaultUnit.factor; omitted for CASHIER */
+  defaultUnitCost?: string;
+  /** Default sale unit margin % over cost; omitted for CASHIER */
+  defaultUnitMarginPct?: string | null;
   defaultSalePrice: string | null;
   defaultSaleUnitNameBn: string;
   units: SmartSearchProductUnit[];
@@ -134,7 +141,7 @@ export async function smartSearchProductIds(
   }
 
   for (const token of tokens) {
-    for (const tv of digitVariants(token)) {
+    for (const tv of expandSearchTokenVariants(token)) {
       const likeTok = `%${tv}%`;
       orClauses.push(Prisma.sql`p."name" ILIKE ${likeTok}`);
       orClauses.push(Prisma.sql`p."nameBn" ILIKE ${likeTok}`);
@@ -226,7 +233,8 @@ export async function smartSearchProductIds(
 
 /**
  * Full smart search returning hydrated product options (max 20) ranked by relevance.
- * Automatically strips cost/purchasePrice when `actorRole === "CASHIER"` or `mode === "pos"`.
+ * - For OWNER / MANAGER: includes avgCost, defaultUnitCost, and defaultUnitMarginPct (and purchasePrice in purchase/stock mode).
+ * - For CASHIER (or omitted role): completely omits all cost, margin, and purchasePrice keys from the response.
  */
 export async function smartSearchProducts(
   rawQuery: string,
@@ -242,7 +250,10 @@ export async function smartSearchProducts(
   const mode = opts?.mode ?? "pos";
   const activeOnly = opts?.activeOnly ?? true;
   const limit = Math.min(Math.max(1, opts?.limit ?? DEFAULT_LIMIT), 20);
-  const canSeeCost = opts?.actorRole !== "CASHIER" && mode !== "pos";
+  // Fail-closed: only OWNER and MANAGER ever receive cost/margin fields
+  const canSeeCost =
+    opts?.actorRole === "OWNER" || opts?.actorRole === "MANAGER";
+  const includePurchasePrice = canSeeCost && mode !== "pos";
 
   const rankedIds = await smartSearchProductIds(rawQuery, {
     activeOnly,
@@ -311,29 +322,35 @@ export async function smartSearchProducts(
         basePu ??
         p.productUnits[0]);
 
-    const units: SmartSearchProductUnit[] = p.productUnits.map((pu) => ({
-      unitId: pu.unitId,
-      name: pu.unit.name,
-      nameBn: pu.unit.nameBn,
-      factor: toDec(pu.factor).toString(),
-      allowFraction: pu.unit.allowFraction,
-      salePrice: pu.salePrice ? pu.salePrice.toFixed(2) : null,
-      computedSalePrice: computeUnitSalePrice(
-        pu.salePrice,
-        basePu?.salePrice ?? null,
-        pu.factor,
-      ),
-      purchasePrice:
-        canSeeCost && pu.purchasePrice ? pu.purchasePrice.toFixed(2) : null,
-      isDefaultSale: pu.unitId === defaultSalePu?.unitId,
-      isDefaultPurchase: pu.isDefaultPurchase,
-    }));
+    const units: SmartSearchProductUnit[] = p.productUnits.map((pu) => {
+      const unitObj: SmartSearchProductUnit = {
+        unitId: pu.unitId,
+        name: pu.unit.name,
+        nameBn: pu.unit.nameBn,
+        factor: toDec(pu.factor).toString(),
+        allowFraction: pu.unit.allowFraction,
+        salePrice: pu.salePrice ? pu.salePrice.toFixed(2) : null,
+        computedSalePrice: computeUnitSalePrice(
+          pu.salePrice,
+          basePu?.salePrice ?? null,
+          pu.factor,
+        ),
+        isDefaultSale: pu.unitId === defaultSalePu?.unitId,
+        isDefaultPurchase: pu.isDefaultPurchase,
+      };
+      if (includePurchasePrice) {
+        unitObj.purchasePrice = pu.purchasePrice
+          ? pu.purchasePrice.toFixed(2)
+          : null;
+      }
+      return unitObj;
+    });
 
     const defaultUnitObj = units.find(
       (u) => u.unitId === defaultSalePu?.unitId,
     );
 
-    results.push({
+    const item: SmartSearchProductResult = {
       id: p.id,
       sku: p.sku,
       barcode: p.barcode,
@@ -347,11 +364,25 @@ export async function smartSearchProducts(
       minStock: minDec.toString(),
       stockDisplay: formatStock(p.stockQty, p.productUnits, p.baseUnit),
       isLowStock: stockDec.lte(minDec),
-      avgCost: canSeeCost ? round2(p.avgCost).toFixed(2) : null,
       defaultSalePrice: defaultUnitObj?.computedSalePrice ?? null,
       defaultSaleUnitNameBn: defaultUnitObj?.nameBn ?? p.baseUnit.nameBn,
       units,
-    });
+    };
+
+    if (canSeeCost) {
+      const avgCostStr = round2(p.avgCost).toFixed(2);
+      const defaultFactor = defaultSalePu?.factor ?? 1;
+      const defaultUnitCostDec = round2(mul(p.avgCost, defaultFactor));
+      const marginDec =
+        item.defaultSalePrice !== null
+          ? computeProfitPctOverCost(item.defaultSalePrice, defaultUnitCostDec)
+          : null;
+      item.avgCost = avgCostStr;
+      item.defaultUnitCost = defaultUnitCostDec.toFixed(2);
+      item.defaultUnitMarginPct = marginDec ? marginDec.toFixed(1) : null;
+    }
+
+    results.push(item);
   }
 
   return results;

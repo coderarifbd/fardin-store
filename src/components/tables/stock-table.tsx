@@ -14,8 +14,8 @@ import {
   CheckCircle2,
   History,
   Loader2,
+  MoreHorizontal,
   Scale,
-  Search,
   SlidersHorizontal,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -31,8 +31,16 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { HighlightedText } from "@/components/ui/highlighted-text";
 import { LinkButton } from "@/components/ui/link-button";
+import { MobileFilterSheet } from "@/components/ui/mobile-filter-sheet";
+import { SearchInput } from "@/components/ui/search-input";
 import {
   Select,
   SelectContent,
@@ -121,10 +129,10 @@ export function StockTable({
     return query ? `/stock?${query}` : "/stock";
   };
 
-  const handleSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    router.push(buildUrl({ search: searchInput, page: 1 }));
-  };
+  const activeFilterCount =
+    (initialFilters.categoryId ? 1 : 0) +
+    (initialFilters.lowStock ? 1 : 0) +
+    (initialFilters.zeroStock ? 1 : 0);
 
   const handleReconcile = () => {
     startReconcile(async () => {
@@ -145,7 +153,10 @@ export function StockTable({
         header: "SKU",
         cell: ({ row }) => (
           <span className="tabular-nums text-xs text-muted-foreground">
-            {row.original.sku}
+            <HighlightedText
+              text={row.original.sku}
+              query={initialFilters.search}
+            />
           </span>
         ),
       },
@@ -156,13 +167,19 @@ export function StockTable({
           <div>
             <Link
               href={`/products/${row.original.id}`}
-              className="font-medium hover:underline"
+              className="font-medium hover:underline break-words"
             >
-              {row.original.nameBn || row.original.name}
+              <HighlightedText
+                text={row.original.nameBn || row.original.name}
+                query={initialFilters.search}
+              />
             </Link>
             {row.original.nameBn && (
-              <p className="text-xs text-muted-foreground">
-                {row.original.name}
+              <p className="text-xs text-muted-foreground break-words">
+                <HighlightedText
+                  text={row.original.name}
+                  query={initialFilters.search}
+                />
               </p>
             )}
           </div>
@@ -253,7 +270,7 @@ export function StockTable({
     });
 
     return cols;
-  }, [canSeeCost]);
+  }, [canSeeCost, initialFilters.search]);
 
   const table = useTable({
     features,
@@ -275,34 +292,62 @@ export function StockTable({
   return (
     <div className="space-y-4">
       {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
           <h1 className="text-2xl font-bold tracking-tight">স্টক</h1>
           <p className="text-sm text-muted-foreground">
-            সক্রিয় প্রোডাক্টের বর্তমান মজুদ ও স্টক মূল্য • মোট{" "}
-            {toBanglaDigits(String(totalCount))} টি প্রোডাক্ট
+            মোট {toBanglaDigits(String(totalCount))} টি সক্রিয় প্রোডাক্ট
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex items-center gap-2">
           {isOwner && (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={handleReconcile}
-              disabled={isReconciling}
-            >
-              {isReconciling ? (
-                <Loader2 className="mr-1.5 size-4 animate-spin" />
-              ) : (
-                <Scale className="mr-1.5 size-4" />
-              )}
-              স্টক মিলিয়ে দেখুন
-            </Button>
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                className="hidden md:inline-flex"
+                onClick={handleReconcile}
+                disabled={isReconciling}
+              >
+                {isReconciling ? (
+                  <Loader2 className="mr-1.5 size-4 animate-spin" />
+                ) : (
+                  <Scale className="mr-1.5 size-4" />
+                )}
+                স্টক মিলিয়ে দেখুন
+              </Button>
+              <div className="md:hidden">
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    render={
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon"
+                        className="size-11"
+                        aria-label="অন্যান্য অপশন"
+                      />
+                    }
+                  >
+                    <MoreHorizontal className="size-5" />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-48">
+                    <DropdownMenuItem
+                      onClick={handleReconcile}
+                      disabled={isReconciling}
+                    >
+                      <Scale className="mr-2 size-4" />
+                      স্টক মিলিয়ে দেখুন
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+            </>
           )}
           {canAdjust && (
-            <LinkButton href="/stock/adjust">
+            <LinkButton href="/stock/adjust" className="h-11 md:h-9">
               <SlidersHorizontal className="mr-1.5 size-4" />
-              স্টক সমন্বয় / নষ্ট
+              স্টক সমন্বয়
             </LinkButton>
           )}
         </div>
@@ -311,26 +356,31 @@ export function StockTable({
       {/* Filters */}
       <Card>
         <CardContent className="pt-4">
-          <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-            <form
-              onSubmit={handleSearchSubmit}
-              className="flex flex-1 gap-2 max-w-md"
-            >
-              <div className="relative flex-1">
-                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  value={searchInput}
-                  onChange={(e) => setSearchInput(e.target.value)}
-                  placeholder="নাম, SKU বা বারকোড দিয়ে খুঁজুন..."
-                  className="pl-8"
-                />
-              </div>
-              <Button type="submit" variant="secondary">
-                খুঁজুন
-              </Button>
-            </form>
+          <div className="flex items-center gap-2">
+            <SearchInput
+              value={searchInput}
+              onValueChange={setSearchInput}
+              onDebouncedChange={(next) => {
+                router.replace(buildUrl({ search: next, page: 1 }));
+              }}
+              placeholder="নাম, ব্র্যান্ড বা SKU…"
+              containerClassName="flex-1 md:max-w-md"
+            />
 
-            <div className="flex flex-wrap items-center gap-2">
+            <MobileFilterSheet
+              activeCount={activeFilterCount}
+              title="স্টক ফিল্টার"
+              onReset={() => {
+                router.push(
+                  buildUrl({
+                    categoryId: "",
+                    lowStock: false,
+                    zeroStock: false,
+                    page: 1,
+                  }),
+                );
+              }}
+            >
               <Select
                 value={initialFilters.categoryId || "__ALL__"}
                 onValueChange={(val) => {
@@ -342,7 +392,7 @@ export function StockTable({
                   );
                 }}
               >
-                <SelectTrigger className="w-44">
+                <SelectTrigger className="w-full md:w-44">
                   <span className="truncate">{selectedCategoryName}</span>
                 </SelectTrigger>
                 <SelectContent>
@@ -357,7 +407,7 @@ export function StockTable({
 
               <Button
                 type="button"
-                size="sm"
+                className="h-11 w-full md:h-9 md:w-auto"
                 variant={initialFilters.lowStock ? "destructive" : "outline"}
                 onClick={() =>
                   router.push(
@@ -373,7 +423,7 @@ export function StockTable({
 
               <Button
                 type="button"
-                size="sm"
+                className="h-11 w-full md:h-9 md:w-auto"
                 variant={initialFilters.zeroStock ? "destructive" : "outline"}
                 onClick={() =>
                   router.push(
@@ -392,6 +442,7 @@ export function StockTable({
                   type="button"
                   size="sm"
                   variant="ghost"
+                  className="hidden md:inline-flex"
                   onClick={() => {
                     setSearchInput("");
                     router.push("/stock");
@@ -400,68 +451,148 @@ export function StockTable({
                   রিসেট
                 </Button>
               )}
-            </div>
+            </MobileFilterSheet>
           </div>
         </CardContent>
       </Card>
 
-      {/* Table */}
+      {/* Table / Mobile Cards */}
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Boxes className="size-4" />
-            মজুদ তালিকা
+          <CardTitle className="flex items-center justify-between gap-2 text-base">
+            <span className="flex items-center gap-2">
+              <Boxes className="size-4" />
+              মজুদ তালিকা
+            </span>
+            {canSeeCost && totalStockValue !== null && (
+              <span className="text-xs font-semibold tabular-nums text-muted-foreground md:hidden">
+                মোট: {formatBDT(totalStockValue)}
+              </span>
+            )}
           </CardTitle>
         </CardHeader>
         <CardContent>
           {items.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-12 text-center text-muted-foreground">
+            <div className="flex flex-col items-center justify-center py-12 text-center text-muted-foreground px-4">
               <Boxes className="mb-2 size-10 opacity-40" />
-              <p className="text-sm font-medium">কোনো প্রোডাক্ট পাওয়া যায়নি</p>
+              <p className="text-sm font-medium">
+                {initialFilters.search.trim()
+                  ? `কোনো ফলাফল নেই — “${initialFilters.search.trim()}”`
+                  : "কোনো প্রোডাক্ট পাওয়া যায়নি"}
+              </p>
               <p className="text-xs">ফিল্টার পরিবর্তন করে আবার চেষ্টা করুন</p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  {table.getHeaderGroups().map((hg) => (
-                    <TableRow key={hg.id}>
-                      {hg.headers.map((header) => (
-                        <TableHead key={header.id}>
-                          {header.isPlaceholder ? null : (
-                            <table.FlexRender header={header} />
-                          )}
-                        </TableHead>
-                      ))}
-                    </TableRow>
-                  ))}
-                </TableHeader>
-                <TableBody>
-                  {table.getRowModel().rows.map((row) => (
-                    <TableRow key={row.id}>
-                      {row.getAllCells().map((cell) => (
-                        <TableCell key={cell.id}>
-                          <table.FlexRender cell={cell} />
+            <>
+              {/* Mobile Stacked Cards (< md) */}
+              <div className="space-y-2.5 md:hidden">
+                {items.map((item) => (
+                  <div
+                    key={item.id}
+                    className="rounded-lg border bg-card p-3.5 space-y-2"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <Link
+                          href={`/products/${item.id}`}
+                          className="block break-words text-sm font-semibold leading-snug hover:underline"
+                        >
+                          <HighlightedText
+                            text={item.nameBn || item.name}
+                            query={initialFilters.search}
+                          />
+                        </Link>
+                        <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                          <span className="tabular-nums">
+                            <HighlightedText
+                              text={item.sku}
+                              query={initialFilters.search}
+                            />
+                          </span>
+                          {" · "}
+                          {item.categoryName}
+                        </p>
+                      </div>
+                      <LinkButton
+                        variant="outline"
+                        size="sm"
+                        className="h-9 shrink-0"
+                        href={`/stock/${item.id}`}
+                      >
+                        <History className="mr-1 size-3.5" />
+                        হিস্টরি
+                      </LinkButton>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2 text-xs">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-semibold">{item.stockDisplay}</span>
+                        {item.isZeroStock ? (
+                          <Badge variant="destructive" className="text-[10px]">
+                            স্টক শেষ
+                          </Badge>
+                        ) : item.isLowStock ? (
+                          <Badge
+                            variant="outline"
+                            className="border-destructive text-[10px] text-destructive"
+                          >
+                            কম স্টক
+                          </Badge>
+                        ) : null}
+                      </div>
+                      {canSeeCost && item.stockValue && (
+                        <span className="whitespace-nowrap font-semibold tabular-nums">
+                          {formatBDT(item.stockValue)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop Table (md+) */}
+              <div className="hidden overflow-x-auto md:block">
+                <Table>
+                  <TableHeader>
+                    {table.getHeaderGroups().map((hg) => (
+                      <TableRow key={hg.id}>
+                        {hg.headers.map((header) => (
+                          <TableHead key={header.id}>
+                            {header.isPlaceholder ? null : (
+                              <table.FlexRender header={header} />
+                            )}
+                          </TableHead>
+                        ))}
+                      </TableRow>
+                    ))}
+                  </TableHeader>
+                  <TableBody>
+                    {table.getRowModel().rows.map((row) => (
+                      <TableRow key={row.id}>
+                        {row.getAllCells().map((cell) => (
+                          <TableCell key={cell.id}>
+                            <table.FlexRender cell={cell} />
+                          </TableCell>
+                        ))}
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                  {canSeeCost && totalStockValue !== null && (
+                    <TableFooter>
+                      <TableRow>
+                        <TableCell colSpan={6} className="text-right font-bold">
+                          মোট স্টক মূল্য (ফিল্টারকৃত সব প্রোডাক্ট):
                         </TableCell>
-                      ))}
-                    </TableRow>
-                  ))}
-                </TableBody>
-                {canSeeCost && totalStockValue !== null && (
-                  <TableFooter>
-                    <TableRow>
-                      <TableCell colSpan={6} className="text-right font-bold">
-                        মোট স্টক মূল্য (ফিল্টারকৃত সব প্রোডাক্ট):
-                      </TableCell>
-                      <TableCell className="text-right tabular-nums font-bold whitespace-nowrap">
-                        {formatBDT(totalStockValue)}
-                      </TableCell>
-                      <TableCell />
-                    </TableRow>
-                  </TableFooter>
-                )}
-              </Table>
-            </div>
+                        <TableCell className="text-right tabular-nums font-bold whitespace-nowrap">
+                          {formatBDT(totalStockValue)}
+                        </TableCell>
+                        <TableCell />
+                      </TableRow>
+                    </TableFooter>
+                  )}
+                </Table>
+              </div>
+            </>
           )}
 
           {/* Pagination */}

@@ -13,9 +13,9 @@ import {
   Calendar,
   Eye,
   Loader2,
+  MoreHorizontal,
   Pencil,
   Printer,
-  Search,
   ShoppingCart,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -31,9 +31,19 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { HighlightedText } from "@/components/ui/highlighted-text";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { LinkButton } from "@/components/ui/link-button";
+import { MobileFilterSheet } from "@/components/ui/mobile-filter-sheet";
+import { SearchInput } from "@/components/ui/search-input";
 import {
   Select,
   SelectContent,
@@ -149,16 +159,13 @@ export function SalesTable({
     return query ? `/sales?${query}` : "/sales";
   };
 
-  const handleFilterSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    router.push(
-      buildUrl({
-        search: searchInput,
-        from: fromInput,
-        to: toInput,
-        page: 1,
-      }),
-    );
+  const activeFilterCount =
+    (initialFilters.customerId ? 1 : 0) +
+    (canManage && initialFilters.cashierId ? 1 : 0) +
+    (initialFilters.status !== "ALL" ? 1 : 0);
+
+  const applyDateRange = (nextFrom: string, nextTo: string) => {
+    router.push(buildUrl({ from: nextFrom, to: nextTo, page: 1 }));
   };
 
   const handleCancelSubmit = (e: React.FormEvent) => {
@@ -196,7 +203,10 @@ export function SalesTable({
               href={`/sales/${row.original.id}`}
               className="tabular-nums text-xs font-medium hover:underline sm:text-sm"
             >
-              {row.original.invoiceNo}
+              <HighlightedText
+                text={row.original.invoiceNo}
+                query={initialFilters.search}
+              />
             </Link>
             {row.original.isRevised && (
               <Badge variant="outline" className="h-4 px-1 text-[10px]">
@@ -221,9 +231,12 @@ export function SalesTable({
         cell: ({ row }) => (
           <Link
             href={`/customers/${row.original.customerId}`}
-            className="text-sm hover:underline"
+            className="text-sm hover:underline break-words"
           >
-            {row.original.customerName}
+            <HighlightedText
+              text={row.original.customerName}
+              query={initialFilters.search}
+            />
           </Link>
         ),
       },
@@ -386,7 +399,7 @@ export function SalesTable({
     );
 
     return cols;
-  }, [canManage]);
+  }, [canManage, initialFilters.search]);
 
   const table = useTable({
     features,
@@ -408,15 +421,15 @@ export function SalesTable({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
           <h1 className="text-2xl font-bold tracking-tight">বিক্রয় তালিকা</h1>
           <p className="text-sm text-muted-foreground">
             বিক্রয় ইনভয়েস, আদায় ও মেমো প্রিন্ট (Sales)
           </p>
         </div>
 
-        <LinkButton href="/pos" className="w-full sm:w-auto">
+        <LinkButton href="/pos" className="h-11 md:h-9">
           <ShoppingCart className="mr-1.5 size-4" />
           নতুন বিক্রয় (POS)
         </LinkButton>
@@ -424,185 +437,354 @@ export function SalesTable({
 
       <Card>
         <CardHeader className="pb-3">
-          <CardTitle className="text-base font-semibold">
-            বিক্রয় ({toBanglaDigits(String(totalCount))})
+          <CardTitle className="flex items-center justify-between gap-2 text-base font-semibold">
+            <span>বিক্রয় ({toBanglaDigits(String(totalCount))})</span>
+            <span className="text-xs font-semibold whitespace-nowrap tabular-nums text-muted-foreground md:hidden">
+              মোট: {formatBDT(sumTotal)}
+            </span>
           </CardTitle>
 
-          <form onSubmit={handleFilterSubmit} className="mt-3 space-y-2">
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <div className="relative flex-1">
-                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  value={searchInput}
-                  onChange={(e) => setSearchInput(e.target.value)}
-                  placeholder="ইনভয়েস নং দিয়ে খুঁজুন..."
-                  className="pl-8"
-                />
-              </div>
+          <div className="mt-3 flex items-center gap-2">
+            <SearchInput
+              value={searchInput}
+              onValueChange={setSearchInput}
+              onDebouncedChange={(next) => {
+                router.replace(buildUrl({ search: next, page: 1 }));
+              }}
+              placeholder="মেমো নং বা কাস্টমার…"
+              containerClassName="flex-1"
+            />
 
-              <div className="flex flex-wrap items-center gap-1.5">
-                <Calendar className="size-4 text-muted-foreground" />
-                <Input
-                  type="date"
-                  value={fromInput}
-                  onChange={(e) => setFromInput(e.target.value)}
-                  className="w-36"
-                  aria-label="শুরুর তারিখ"
-                />
-                <span className="text-xs text-muted-foreground">থেকে</span>
-                <Input
-                  type="date"
-                  value={toInput}
-                  onChange={(e) => setToInput(e.target.value)}
-                  className="w-36"
-                  aria-label="শেষ তারিখ"
-                />
-                <Button type="submit" size="sm" variant="secondary">
-                  ফিল্টার
-                </Button>
-              </div>
-            </div>
+            <MobileFilterSheet
+              activeCount={activeFilterCount}
+              title="বিক্রয় ফিল্টার"
+              onReset={() => {
+                router.push(
+                  buildUrl({
+                    customerId: "",
+                    cashierId: "",
+                    status: "ALL",
+                    page: 1,
+                  }),
+                );
+              }}
+            >
+              <div className="flex flex-col gap-2 md:flex-row md:items-center">
+                <div className="flex items-center gap-1.5">
+                  <Calendar className="hidden size-4 text-muted-foreground md:block" />
+                  <Input
+                    type="date"
+                    value={fromInput}
+                    onChange={(e) => {
+                      setFromInput(e.target.value);
+                      applyDateRange(e.target.value, toInput);
+                    }}
+                    className="flex-1 md:w-36"
+                    aria-label="শুরুর তারিখ"
+                  />
+                  <span className="text-xs text-muted-foreground">থেকে</span>
+                  <Input
+                    type="date"
+                    value={toInput}
+                    onChange={(e) => {
+                      setToInput(e.target.value);
+                      applyDateRange(fromInput, e.target.value);
+                    }}
+                    className="flex-1 md:w-36"
+                    aria-label="শেষ তারিখ"
+                  />
+                </div>
 
-            <div className="flex flex-wrap gap-2">
-              <Select
-                value={initialFilters.customerId || "__ALL__"}
-                onValueChange={(val) => {
-                  router.push(
-                    buildUrl({
-                      customerId: val === "__ALL__" ? "" : (val ?? ""),
-                      page: 1,
-                    }),
-                  );
-                }}
-              >
-                <SelectTrigger className="w-full sm:w-48">
-                  <span className="truncate">{selectedCustomerLabel}</span>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__ALL__">সব কাস্টমার</SelectItem>
-                  {customers.map((c) => (
-                    <SelectItem key={c.id} value={c.id}>
-                      {c.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-
-              {canManage && (
                 <Select
-                  value={initialFilters.cashierId || "__ALL__"}
+                  value={initialFilters.customerId || "__ALL__"}
                   onValueChange={(val) => {
                     router.push(
                       buildUrl({
-                        cashierId: val === "__ALL__" ? "" : (val ?? ""),
+                        customerId: val === "__ALL__" ? "" : (val ?? ""),
                         page: 1,
                       }),
                     );
                   }}
                 >
-                  <SelectTrigger className="w-full sm:w-44">
-                    <span className="truncate">{selectedCashierLabel}</span>
+                  <SelectTrigger className="w-full md:w-44">
+                    <span className="truncate">{selectedCustomerLabel}</span>
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="__ALL__">সব ক্যাশিয়ার</SelectItem>
-                    {cashiers.map((u) => (
-                      <SelectItem key={u.id} value={u.id}>
-                        {u.name}
+                    <SelectItem value="__ALL__">সব কাস্টমার</SelectItem>
+                    {customers.map((c) => (
+                      <SelectItem key={c.id} value={c.id}>
+                        {c.name}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
-              )}
 
-              <Select
-                value={initialFilters.status}
-                onValueChange={(val) => {
-                  if (val) {
-                    router.push(
-                      buildUrl({ status: val as "ALL" | DocStatus, page: 1 }),
-                    );
-                  }
-                }}
-              >
-                <SelectTrigger className="w-full sm:w-36">
-                  <span>{STATUS_FILTER_LABELS[initialFilters.status]}</span>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="ALL">সব স্ট্যাটাস</SelectItem>
-                  <SelectItem value="POSTED">সম্পন্ন</SelectItem>
-                  <SelectItem value="CANCELLED">বাতিল</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          </form>
+                {canManage && (
+                  <Select
+                    value={initialFilters.cashierId || "__ALL__"}
+                    onValueChange={(val) => {
+                      router.push(
+                        buildUrl({
+                          cashierId: val === "__ALL__" ? "" : (val ?? ""),
+                          page: 1,
+                        }),
+                      );
+                    }}
+                  >
+                    <SelectTrigger className="w-full md:w-40">
+                      <span className="truncate">{selectedCashierLabel}</span>
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__ALL__">সব ক্যাশিয়ার</SelectItem>
+                      {cashiers.map((u) => (
+                        <SelectItem key={u.id} value={u.id}>
+                          {u.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+
+                <Select
+                  value={initialFilters.status}
+                  onValueChange={(val) => {
+                    if (val) {
+                      router.push(
+                        buildUrl({ status: val as "ALL" | DocStatus, page: 1 }),
+                      );
+                    }
+                  }}
+                >
+                  <SelectTrigger className="w-full md:w-32">
+                    <span>{STATUS_FILTER_LABELS[initialFilters.status]}</span>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">সব স্ট্যাটাস</SelectItem>
+                    <SelectItem value="POSTED">সম্পন্ন</SelectItem>
+                    <SelectItem value="CANCELLED">বাতিল</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </MobileFilterSheet>
+          </div>
         </CardHeader>
 
         <CardContent>
           {items.length === 0 ? (
-            <div className="flex flex-col items-center justify-center rounded-lg border border-dashed py-12 text-center">
-              <p className="text-sm font-medium">কোনো বিক্রয় পাওয়া যায়নি</p>
+            <div className="flex flex-col items-center justify-center rounded-lg border border-dashed py-12 text-center px-4">
+              <p className="text-sm font-medium">
+                {initialFilters.search.trim()
+                  ? `কোনো ফলাফল নেই — “${initialFilters.search.trim()}”`
+                  : "কোনো বিক্রয় পাওয়া যায়নি"}
+              </p>
               <p className="mt-1 text-xs text-muted-foreground">
                 তারিখ বা ফিল্টার পরিবর্তন করুন অথবা POS থেকে নতুন বিক্রয় করুন।
               </p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  {table.getHeaderGroups().map((hg) => (
-                    <TableRow key={hg.id}>
-                      {hg.headers.map((header) => (
-                        <TableHead key={header.id}>
-                          {header.isPlaceholder ? null : (
-                            <table.FlexRender header={header} />
-                          )}
-                        </TableHead>
-                      ))}
-                    </TableRow>
-                  ))}
-                </TableHeader>
-                <TableBody>
-                  {table.getRowModel().rows.map((row) => (
-                    <TableRow key={row.id}>
-                      {row.getAllCells().map((cell) => (
-                        <TableCell key={cell.id}>
-                          <table.FlexRender cell={cell} />
-                        </TableCell>
-                      ))}
-                    </TableRow>
-                  ))}
-                </TableBody>
-                <TableFooter>
-                  <TableRow>
-                    <TableCell colSpan={3} className="font-semibold">
-                      মোট
-                      {initialFilters.status === "ALL" ? " (বাতিল বাদে)" : ""}
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums font-bold">
-                      {formatBDT(sumTotal)}
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums font-bold">
-                      {formatBDT(sumPaid)}
-                    </TableCell>
-                    <TableCell
-                      className={
-                        sumDueDec.gt(0)
-                          ? "text-right tabular-nums font-bold text-destructive"
-                          : "text-right tabular-nums font-bold"
-                      }
+            <>
+              {/* Mobile Stacked Cards (< md) */}
+              <div className="space-y-2.5 md:hidden">
+                {items.map((s) => {
+                  const dueDec = toDec(s.due);
+                  return (
+                    <div
+                      key={s.id}
+                      className="rounded-lg border bg-card p-3.5 space-y-2"
                     >
-                      {formatBDT(sumDueDec)}
-                    </TableCell>
-                    {canManage && (
-                      <TableCell className="text-right tabular-nums font-bold text-emerald-700 dark:text-emerald-400">
-                        {sumProfit ? formatBDT(sumProfit) : "—"}
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Link
+                              href={`/sales/${s.id}`}
+                              className="tabular-nums text-sm font-semibold hover:underline"
+                            >
+                              <HighlightedText
+                                text={s.invoiceNo}
+                                query={initialFilters.search}
+                              />
+                            </Link>
+                            {s.isRevised && (
+                              <Badge variant="outline" className="h-4 px-1 text-[10px]">
+                                সংশোধিত
+                              </Badge>
+                            )}
+                          </div>
+                          <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                            <HighlightedText
+                              text={s.customerName}
+                              query={initialFilters.search}
+                            />
+                            {" · "}
+                            {formatDateBn(s.date, { withTime: true })}
+                          </p>
+                        </div>
+
+                        <DropdownMenu>
+                          <DropdownMenuTrigger
+                            render={
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                className="size-10 shrink-0 -mr-1.5 -mt-1"
+                                aria-label="অ্যাকশন"
+                              />
+                            }
+                          >
+                            <MoreHorizontal className="size-5" />
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="w-44">
+                            <DropdownMenuItem
+                              nativeButton={false}
+                              render={<Link href={`/sales/${s.id}`} />}
+                            >
+                              <Eye className="mr-2 size-4" />
+                              বিস্তারিত দেখুন
+                            </DropdownMenuItem>
+                            {s.canEdit && (
+                              <DropdownMenuItem
+                                nativeButton={false}
+                                render={<Link href={`/sales/${s.id}/edit`} />}
+                              >
+                                <Pencil className="mr-2 size-4" />
+                                এডিট
+                              </DropdownMenuItem>
+                            )}
+                            <DropdownMenuItem
+                              nativeButton={false}
+                              render={
+                                <Link href={`/sales/${s.id}?print=thermal`} />
+                              }
+                            >
+                              <Printer className="mr-2 size-4" />
+                              মেমো প্রিন্ট
+                            </DropdownMenuItem>
+                            {canManage &&
+                              s.status === "POSTED" &&
+                              s.returnStatus === "NONE" && (
+                                <>
+                                  <DropdownMenuSeparator />
+                                  <DropdownMenuItem
+                                    onClick={() => {
+                                      setCancelTarget(s);
+                                      setCancelReason("");
+                                    }}
+                                    className="text-destructive focus:text-destructive"
+                                  >
+                                    <Ban className="mr-2 size-4" />
+                                    বিক্রয় বাতিল
+                                  </DropdownMenuItem>
+                                </>
+                              )}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2 text-xs">
+                        <div className="flex flex-wrap items-center gap-1">
+                          <Badge
+                            variant={
+                              s.status === "POSTED"
+                                ? "secondary"
+                                : s.status === "CANCELLED"
+                                  ? "destructive"
+                                  : "outline"
+                            }
+                            className="text-[10px]"
+                          >
+                            {STATUS_LABELS_BN[s.status]}
+                          </Badge>
+                          {s.returnStatus === "PARTIAL" && (
+                            <Badge
+                              variant="outline"
+                              className="border-amber-500 text-[10px] text-amber-700"
+                            >
+                              আংশিক ফেরত
+                            </Badge>
+                          )}
+                          {s.returnStatus === "FULL" && (
+                            <Badge variant="destructive" className="text-[10px]">
+                              সম্পূর্ণ ফেরত
+                            </Badge>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-2 whitespace-nowrap tabular-nums">
+                          {dueDec.gt(0) && s.status !== "CANCELLED" && (
+                            <span className="font-semibold text-destructive">
+                              বাকি {formatBDT(dueDec)}
+                            </span>
+                          )}
+                          <span className="text-sm font-bold">
+                            {formatBDT(s.total)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Desktop Table (md+) */}
+              <div className="hidden overflow-x-auto md:block">
+                <Table>
+                  <TableHeader>
+                    {table.getHeaderGroups().map((hg) => (
+                      <TableRow key={hg.id}>
+                        {hg.headers.map((header) => (
+                          <TableHead key={header.id}>
+                            {header.isPlaceholder ? null : (
+                              <table.FlexRender header={header} />
+                            )}
+                          </TableHead>
+                        ))}
+                      </TableRow>
+                    ))}
+                  </TableHeader>
+                  <TableBody>
+                    {table.getRowModel().rows.map((row) => (
+                      <TableRow key={row.id}>
+                        {row.getAllCells().map((cell) => (
+                          <TableCell key={cell.id}>
+                            <table.FlexRender cell={cell} />
+                          </TableCell>
+                        ))}
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                  <TableFooter>
+                    <TableRow>
+                      <TableCell colSpan={3} className="font-semibold">
+                        মোট
+                        {initialFilters.status === "ALL" ? " (বাতিল বাদে)" : ""}
                       </TableCell>
-                    )}
-                    <TableCell colSpan={3} />
-                  </TableRow>
-                </TableFooter>
-              </Table>
-            </div>
+                      <TableCell className="text-right tabular-nums font-bold">
+                        {formatBDT(sumTotal)}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums font-bold">
+                        {formatBDT(sumPaid)}
+                      </TableCell>
+                      <TableCell
+                        className={
+                          sumDueDec.gt(0)
+                            ? "text-right tabular-nums font-bold text-destructive"
+                            : "text-right tabular-nums font-bold"
+                        }
+                      >
+                        {formatBDT(sumDueDec)}
+                      </TableCell>
+                      {canManage && (
+                        <TableCell className="text-right tabular-nums font-bold text-emerald-700 dark:text-emerald-400">
+                          {sumProfit ? formatBDT(sumProfit) : "—"}
+                        </TableCell>
+                      )}
+                      <TableCell colSpan={3} />
+                    </TableRow>
+                  </TableFooter>
+                </Table>
+              </div>
+            </>
           )}
 
           {totalPages > 1 && (

@@ -73,6 +73,128 @@ export function tokenizeQuery(query: string): string[] {
 }
 
 /**
+ * Bidirectional Bangla <-> English phonetic/transliteration groups for
+ * common electrical/electronics shop search terms (e.g. "এসি ডিসি" <-> "ac dc").
+ */
+const TRANSLITERATION_GROUPS: readonly (readonly string[])[] = [
+  ["ac", "এসি"],
+  ["dc", "ডিসি"],
+  ["acdc", "এসিডিসি"],
+  ["led", "এলইডি"],
+  ["bulb", "বাল্ব", "বালব"],
+  ["light", "লাইট", "বাতি"],
+  ["flashlight", "flash", "ফ্ল্যাশলাইট", "ফ্লাশলাইট", "টর্চ", "torch"],
+  ["wire", "তার", "cable", "ক্যাবল", "কেবল"],
+  ["switch", "সুইচ"],
+  ["socket", "সকেট"],
+  ["holder", "হোল্ডার"],
+  ["fan", "ফ্যান", "পাখা"],
+  ["plug", "প্লাগ"],
+  ["multiplug", "মাল্টিপ্লাগ"],
+  ["board", "বোর্ড"],
+  ["battery", "ব্যাটারি"],
+  ["charger", "চার্জার"],
+  ["tube", "টিউব"],
+  ["breaker", "ব্রেকার"],
+  ["circuit", "সার্কিট"],
+  ["mcb", "এমসিবি"],
+  ["regulator", "রেগুলেটর"],
+  ["dimmer", "ডিমার"],
+  ["tape", "টেপ"],
+  ["pipe", "পাইপ"],
+  ["joint", "জয়েন্ট"],
+  ["watt", "ওয়াট", "w"],
+  ["volt", "ভোল্ট", "v"],
+  ["amp", "ampere", "অ্যাম্পিয়ার"],
+  ["zero", "জিরো"],
+  ["one", "ওয়ান"],
+  ["two", "টু"],
+  ["pin", "পিন"],
+  ["gang", "গ্যাং"],
+  ["flat", "ফ্ল্যাট"],
+  ["round", "রাউন্ড"],
+  ["copper", "কপার", "তামা"],
+  ["emergency", "ইমারজেন্সি"],
+  ["solar", "সোলার"],
+  ["inverter", "ইনভার্টার"],
+  ["ips", "আইপিএস"],
+  ["meter", "মিটার"],
+  ["yard", "গজ"],
+  ["foot", "ফুট"],
+  ["coil", "কয়েল"],
+  ["box", "বক্স"],
+  ["piece", "পিস"],
+  ["ericson", "ericsson", "এরিকসন"],
+  ["superstar", "সুপারস্টার"],
+  ["walton", "ওয়ালটন"],
+  ["brb", "বিআরবি"],
+  ["bbs", "বিবিএস"],
+  ["tania", "তানিয়া"],
+  ["rfl", "আরএফএল"],
+  ["vision", "ভিশন"],
+  ["click", "ক্লিক"],
+  ["havells", "হ্যাভেলস"],
+  ["philips", "ফিলিপস"],
+  ["energy", "এনার্জি"],
+  ["star", "স্টার"],
+  ["power", "পাওয়ার"],
+  ["mini", "মিনি"],
+  ["super", "সুপার"],
+  ["local", "লোকাল"],
+  ["house", "হাউস"],
+  ["wiring", "ওয়্যারিং"],
+];
+
+const SYNONYM_LOOKUP = new Map<string, string[]>();
+for (const group of TRANSLITERATION_GROUPS) {
+  for (const term of group) {
+    const existing = SYNONYM_LOOKUP.get(term) ?? [];
+    for (const peer of group) {
+      if (!existing.includes(peer)) existing.push(peer);
+    }
+    SYNONYM_LOOKUP.set(term, existing);
+  }
+}
+
+/**
+ * Expands a single normalized token to include Bangla/English digit variants
+ * AND Bangla<->English electrical transliteration equivalents (e.g. "এসি" -> ["এসি", "ac"]).
+ */
+export function expandSearchTokenVariants(token: string): string[] {
+  const norm = normalizeSearchText(token);
+  if (!norm) return [];
+  const out = new Set<string>();
+  for (const dv of digitVariants(norm)) {
+    out.add(dv);
+  }
+  const peers = SYNONYM_LOOKUP.get(norm);
+  if (peers) {
+    for (const p of peers) {
+      for (const dv of digitVariants(p)) {
+        out.add(dv);
+      }
+    }
+  }
+  return Array.from(out);
+}
+
+/**
+ * Checks whether a normalized target string contains `token` or any of its
+ * Bangla/English transliteration equivalents.
+ */
+function fieldContainsToken(normalizedTarget: string, token: string): boolean {
+  if (!normalizedTarget || !token) return false;
+  if (normalizedTarget.includes(token)) return true;
+  const peers = SYNONYM_LOOKUP.get(token);
+  if (peers) {
+    for (const p of peers) {
+      if (p !== token && normalizedTarget.includes(p)) return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Generates SQL LIKE/trigram variants for a token so both "23" and "২৩"
  * match Postgres columns storing either ASCII or Bangla digits.
  */
@@ -209,16 +331,22 @@ export function scoreProductMatch(
     .filter(Boolean)
     .join(" ");
 
-  // Tier 3: All tokens found in name or nameBn (in any order, partial allowed)
+  // Tier 3: All tokens found in name or nameBn (in any order, partial + transliteration allowed)
   const allInName =
-    tokens.every((t) => normName.includes(t)) ||
-    tokens.every((t) => normNameBn.includes(t)) ||
-    tokens.every((t) => combinedNames.includes(t));
+    tokens.every((t) => fieldContainsToken(normName, t)) ||
+    tokens.every((t) => fieldContainsToken(normNameBn, t)) ||
+    tokens.every((t) => fieldContainsToken(combinedNames, t));
 
   if (allInName) {
     // Slight bonus if first token starts a word in name
     const startsBoost = tokens.some(
-      (t) => normName.startsWith(t) || normNameBn.startsWith(t),
+      (t) =>
+        normName.startsWith(t) ||
+        normNameBn.startsWith(t) ||
+        (SYNONYM_LOOKUP.get(t)?.some(
+          (p) => normName.startsWith(p) || normNameBn.startsWith(p),
+        ) ??
+          false),
     )
       ? 25
       : 0;
@@ -226,27 +354,36 @@ export function scoreProductMatch(
   }
 
   // Tier 4: All tokens matched across name + nameBn + brand + category + sku + barcode
-  const allAcrossFields = tokens.every((t) => combinedAll.includes(t));
+  const allAcrossFields = tokens.every((t) =>
+    fieldContainsToken(combinedAll, t),
+  );
   if (allAcrossFields) {
     // Prefer products where more tokens hit name/brand vs only category
     const nameBrandCombined = `${combinedNames} ${normBrand}`.trim();
-    const hitsNameBrand = tokens.every((t) => nameBrandCombined.includes(t));
+    const hitsNameBrand = tokens.every((t) =>
+      fieldContainsToken(nameBrandCombined, t),
+    );
     return hitsNameBrand ? 450 : 400;
   }
 
-  // Tier 5: Fuzzy / typo-tolerant match (every token must match either exact substring or fuzzy trigram >= threshold)
+  // Tier 5: Fuzzy / typo-tolerant match (every token must match either exact substring, transliteration, or fuzzy trigram >= threshold)
   let simSum = 0;
   for (const t of tokens) {
-    if (combinedAll.includes(t)) {
+    if (fieldContainsToken(combinedAll, t)) {
       simSum += 1;
       continue;
     }
-    const bestSim = Math.max(
-      bestWordSimilarity(t, normName),
-      bestWordSimilarity(t, normNameBn),
-      bestWordSimilarity(t, normBrand),
-      bestWordSimilarity(t, normCategory),
-    );
+    const variants = SYNONYM_LOOKUP.get(t) ?? [t];
+    let bestSim = 0;
+    for (const v of variants) {
+      const s = Math.max(
+        bestWordSimilarity(v, normName),
+        bestWordSimilarity(v, normNameBn),
+        bestWordSimilarity(v, normBrand),
+        bestWordSimilarity(v, normCategory),
+      );
+      if (s > bestSim) bestSim = s;
+    }
     if (bestSim < FUZZY_MIN_SIMILARITY) {
       return 0;
     }
@@ -308,16 +445,28 @@ export function getHighlightSegments(
   const normChars = toEnglishDigits(text).toLowerCase();
   const matchedMask = new Array<boolean>(text.length).fill(false);
 
+  // Include both raw tokens and their Bangla/English transliteration equivalents for highlighting
+  const highlightNeedles = new Set<string>();
   for (const token of tokens) {
     if (!token) continue;
+    highlightNeedles.add(token);
+    const peers = SYNONYM_LOOKUP.get(token);
+    if (peers) {
+      for (const p of peers) {
+        if (p.length >= 2) highlightNeedles.add(toEnglishDigits(p).toLowerCase());
+      }
+    }
+  }
+
+  for (const needle of highlightNeedles) {
     let startIdx = 0;
     while (startIdx < normChars.length) {
-      const idx = normChars.indexOf(token, startIdx);
+      const idx = normChars.indexOf(needle, startIdx);
       if (idx === -1) break;
-      for (let i = idx; i < idx + token.length && i < matchedMask.length; i++) {
+      for (let i = idx; i < idx + needle.length && i < matchedMask.length; i++) {
         matchedMask[i] = true;
       }
-      startIdx = idx + token.length;
+      startIdx = idx + needle.length;
     }
   }
 
@@ -341,4 +490,84 @@ export function getHighlightSegments(
   });
 
   return segments;
+}
+
+/**
+ * Generic smart relevance scorer for non-product entities (customers, suppliers,
+ * sales, purchases, expenses, employees, users):
+ * - multi-word, any order, partial match, Bangla/English digits equal
+ * - exact code/phone match -> primary starts with -> all tokens in primary -> all tokens across fields -> fuzzy
+ */
+export function scoreEntityMatch(
+  fields: {
+    primary: string;
+    code?: string | null;
+    secondary?: Array<string | null | undefined>;
+  },
+  rawQuery: string,
+): number {
+  const normQuery = normalizeSearchText(rawQuery);
+  const tokens = tokenizeQuery(rawQuery);
+  if (!normQuery || tokens.length === 0) return 0;
+
+  const compactQuery = normalizeCompactCode(rawQuery);
+  const normPrimary = normalizeSearchText(fields.primary);
+  const normCode = normalizeSearchText(fields.code);
+  const compactCode = normalizeCompactCode(fields.code);
+  const normSecondaries = (fields.secondary ?? [])
+    .map((s) => normalizeSearchText(s))
+    .filter(Boolean);
+
+  if (
+    (normCode && normCode === normQuery) ||
+    (compactQuery.length >= 3 && compactCode && compactCode === compactQuery)
+  ) {
+    return 1000;
+  }
+
+  if (normPrimary.startsWith(normQuery) || (normCode && normCode.startsWith(normQuery))) {
+    return 800;
+  }
+
+  if (tokens.every((t) => normPrimary.includes(t))) {
+    return 600;
+  }
+
+  const combined = [normPrimary, normCode, ...normSecondaries]
+    .filter(Boolean)
+    .join(" ");
+  if (tokens.every((t) => combined.includes(t))) {
+    return 450;
+  }
+
+  // Fuzzy tolerance for typos on 3+ char words
+  let simSum = 0;
+  for (const t of tokens) {
+    if (combined.includes(t)) {
+      simSum += 1;
+      continue;
+    }
+    const sim = bestWordSimilarity(t, combined);
+    if (sim < FUZZY_MIN_SIMILARITY) return 0;
+    simSum += sim;
+  }
+  return Math.round(100 + (simSum / tokens.length) * 250);
+}
+
+export function rankEntityMatches<T>(
+  items: readonly T[],
+  extract: (item: T) => {
+    primary: string;
+    code?: string | null;
+    secondary?: Array<string | null | undefined>;
+  },
+  rawQuery: string,
+): T[] {
+  const scored: Array<{ item: T; score: number }> = [];
+  for (const item of items) {
+    const score = scoreEntityMatch(extract(item), rawQuery);
+    if (score > 0) scored.push({ item, score });
+  }
+  scored.sort((a, b) => b.score - a.score);
+  return scored.map((s) => s.item);
 }

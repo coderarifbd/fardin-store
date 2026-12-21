@@ -399,7 +399,7 @@ export function ProductForm({
           </div>
         </div>
 
-        <div className="flex gap-2">
+        <div className="hidden gap-2 md:flex">
           <LinkButton
             variant="outline"
             href={mode === "edit" && product ? `/products/${product.id}` : "/products"}
@@ -994,6 +994,40 @@ export function ProductForm({
           )}
         </Card>
       )}
+
+      {/* Spacer + Sticky Bottom Save Bar on Mobile (< md) */}
+      <div className="h-20 md:hidden" />
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t bg-background/95 px-4 pt-2.5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-[0_-4px_12px_rgba(0,0,0,0.06)] backdrop-blur md:hidden">
+        <div className="flex items-center gap-2">
+          <LinkButton
+            variant="outline"
+            className="h-11 flex-1"
+            href={
+              mode === "edit" && product
+                ? `/products/${product.id}`
+                : "/products"
+            }
+          >
+            বাতিল
+          </LinkButton>
+          <Button
+            type="submit"
+            className="h-11 flex-[2] font-semibold"
+            disabled={isPending}
+          >
+            {isPending ? (
+              <>
+                <Loader2 className="mr-2 size-4 animate-spin" />
+                সংরক্ষণ হচ্ছে...
+              </>
+            ) : mode === "edit" ? (
+              "আপডেট করুন"
+            ) : (
+              "সংরক্ষণ করুন"
+            )}
+          </Button>
+        </div>
+      </div>
     </form>
   );
 }

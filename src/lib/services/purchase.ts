@@ -20,6 +20,7 @@ import {
   type RevisionPriceChange,
   type RevisionSnapshotData,
 } from "@/lib/revision-utils";
+import { digitVariants, tokenizeQuery } from "@/lib/search-utils";
 import { writeAuditLog } from "@/lib/services/audit";
 import {
   formatStock,
@@ -1712,12 +1713,18 @@ export async function listPurchases(params: {
 
   const search = params.search?.trim();
   if (search) {
-    andConditions.push({
-      OR: [
-        { invoiceNo: { contains: search, mode: "insensitive" } },
-        { supplierMemoNo: { contains: search, mode: "insensitive" } },
-      ],
-    });
+    const tokens = tokenizeQuery(search);
+    for (const tok of tokens) {
+      const variants = digitVariants(tok);
+      andConditions.push({
+        OR: variants.flatMap((v) => [
+          { invoiceNo: { contains: v, mode: "insensitive" } },
+          { supplierMemoNo: { contains: v, mode: "insensitive" } },
+          { supplier: { name: { contains: v, mode: "insensitive" } } },
+          { supplier: { phone: { contains: v, mode: "insensitive" } } },
+        ]),
+      });
+    }
   }
 
   const where: Prisma.PurchaseWhereInput = { AND: andConditions };

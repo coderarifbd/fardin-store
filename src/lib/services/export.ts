@@ -9,6 +9,7 @@ import type { Prisma, Role } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { DHAKA_TZ, dhakaNow, formatDateBn } from "@/lib/dates";
 import { mul, round2, toDec } from "@/lib/money";
+import { smartSearchProductIds } from "@/lib/services/product-search";
 import { formatStock } from "@/lib/units-core";
 
 export const PRODUCT_EXPORT_HEADERS = [
@@ -143,13 +144,12 @@ export async function exportProductsExcel(
   if (params.scope === "filtered" && params.filters) {
     const f = params.filters;
     if (f.search?.trim()) {
-      const q = f.search.trim();
-      where.OR = [
-        { name: { contains: q, mode: "insensitive" } },
-        { nameBn: { contains: q, mode: "insensitive" } },
-        { sku: { contains: q, mode: "insensitive" } },
-        { barcode: { contains: q, mode: "insensitive" } },
-      ];
+      const matchedIds = await smartSearchProductIds(f.search.trim(), {
+        activeOnly: f.status === "active",
+        limit: 500,
+        prismaClient,
+      });
+      where.id = { in: matchedIds };
     }
     if (f.categoryId) where.categoryId = f.categoryId;
     if (f.brandId) where.brandId = f.brandId;

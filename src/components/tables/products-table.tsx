@@ -14,11 +14,11 @@ import {
   Eye,
   FolderTree,
   Loader2,
+  MoreHorizontal,
   Pencil,
   Plus,
   Power,
   Ruler,
-  Search,
   Tag,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -30,11 +30,14 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { HighlightedText } from "@/components/ui/highlighted-text";
 import { LinkButton } from "@/components/ui/link-button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import { MobileFilterSheet } from "@/components/ui/mobile-filter-sheet";
+import { SearchInput } from "@/components/ui/search-input";
 import {
   Select,
   SelectContent,
@@ -124,10 +127,21 @@ export function ProductsTable({
     return query ? `/products?${query}` : "/products";
   };
 
-  const handleSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    router.push(buildUrl({ search: searchInput, page: 1 }));
-  };
+  const activeFilterCount =
+    (initialFilters.categoryId ? 1 : 0) +
+    (initialFilters.brandId ? 1 : 0) +
+    (initialFilters.status !== "all" ? 1 : 0) +
+    (initialFilters.lowStock ? 1 : 0);
+
+  const filteredExportHref = (() => {
+    const qs = new URLSearchParams({ scope: "filtered" });
+    if (initialFilters.search.trim()) qs.set("q", initialFilters.search.trim());
+    if (initialFilters.categoryId) qs.set("category", initialFilters.categoryId);
+    if (initialFilters.brandId) qs.set("brand", initialFilters.brandId);
+    if (initialFilters.status !== "all") qs.set("status", initialFilters.status);
+    if (initialFilters.lowStock) qs.set("lowStock", "1");
+    return `/api/export/products?${qs.toString()}`;
+  })();
 
   const [confirmDeactivate, setConfirmDeactivate] =
     useState<ProductListItem | null>(null);
@@ -166,7 +180,12 @@ export function ProductsTable({
         id: "sku",
         header: "SKU",
         cell: ({ row }) => (
-          <span className="tabular-nums text-xs">{row.original.sku}</span>
+          <span className="tabular-nums text-xs">
+            <HighlightedText
+              text={row.original.sku}
+              query={initialFilters.search}
+            />
+          </span>
         ),
       },
       {
@@ -178,12 +197,17 @@ export function ProductsTable({
             <div className="min-w-[140px]">
               <Link
                 href={`/products/${p.id}`}
-                className="font-medium hover:underline"
+                className="font-medium hover:underline break-words"
               >
-                {p.nameBn || p.name}
+                <HighlightedText
+                  text={p.nameBn || p.name}
+                  query={initialFilters.search}
+                />
               </Link>
               {p.nameBn && (
-                <div className="text-xs text-muted-foreground">{p.name}</div>
+                <div className="text-xs text-muted-foreground break-words">
+                  <HighlightedText text={p.name} query={initialFilters.search} />
+                </div>
               )}
             </div>
           );
@@ -193,7 +217,12 @@ export function ProductsTable({
         id: "category",
         header: "ক্যাটাগরি",
         cell: ({ row }) => (
-          <span className="text-sm">{row.original.categoryName}</span>
+          <span className="text-sm">
+            <HighlightedText
+              text={row.original.categoryName}
+              query={initialFilters.search}
+            />
+          </span>
         ),
       },
       {
@@ -201,7 +230,14 @@ export function ProductsTable({
         header: "ব্র্যান্ড",
         cell: ({ row }) => (
           <span className="text-sm text-muted-foreground">
-            {row.original.brandName ?? "—"}
+            {row.original.brandName ? (
+              <HighlightedText
+                text={row.original.brandName}
+                query={initialFilters.search}
+              />
+            ) : (
+              "—"
+            )}
           </span>
         ),
       },
@@ -301,7 +337,7 @@ export function ProductsTable({
       },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [canManage, togglingId],
+    [canManage, togglingId, initialFilters.search],
   );
 
   const table = useTable({
@@ -323,8 +359,8 @@ export function ProductsTable({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
           <h1 className="text-2xl font-bold tracking-tight">প্রোডাক্ট</h1>
           <p className="text-sm text-muted-foreground">
             দোকানের সকল পণ্য ও স্টক তালিকা
@@ -332,78 +368,108 @@ export function ProductsTable({
         </div>
 
         {canManage && (
-          <div className="flex flex-wrap gap-2">
-            <LinkButton
-              variant="outline"
-              size="sm"
-              href="/products/categories"
-            >
-              <FolderTree className="mr-1.5 size-4" />
-              ক্যাটাগরি
-            </LinkButton>
-            <LinkButton
-              variant="outline"
-              size="sm"
-              href="/products/brands"
-            >
-              <Tag className="mr-1.5 size-4" />
-              ব্র্যান্ড
-            </LinkButton>
-            <LinkButton
-              variant="outline"
-              size="sm"
-              href="/settings/units"
-            >
-              <Ruler className="mr-1.5 size-4" />
-              ইউনিট
-            </LinkButton>
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={<Button type="button" variant="outline" size="sm" />}
+          <div className="flex items-center gap-2">
+            {/* Desktop secondary actions */}
+            <div className="hidden flex-wrap items-center gap-2 md:flex">
+              <LinkButton
+                variant="outline"
+                size="sm"
+                href="/products/categories"
               >
-                <Download className="mr-1.5 size-4" />
-                এক্সপোর্ট
-                <ChevronDown className="ml-1 size-3.5" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem
-                  nativeButton={false}
-                  render={<a href="/api/export/products?scope=all" download />}
+                <FolderTree className="mr-1.5 size-4" />
+                ক্যাটাগরি
+              </LinkButton>
+              <LinkButton variant="outline" size="sm" href="/products/brands">
+                <Tag className="mr-1.5 size-4" />
+                ব্র্যান্ড
+              </LinkButton>
+              <LinkButton variant="outline" size="sm" href="/settings/units">
+                <Ruler className="mr-1.5 size-4" />
+                ইউনিট
+              </LinkButton>
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={<Button type="button" variant="outline" size="sm" />}
                 >
-                  সব পণ্য (.xlsx)
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  nativeButton={false}
+                  <Download className="mr-1.5 size-4" />
+                  এক্সপোর্ট
+                  <ChevronDown className="ml-1 size-3.5" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem
+                    nativeButton={false}
+                    render={<a href="/api/export/products?scope=all" download />}
+                  >
+                    সব পণ্য (.xlsx)
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    nativeButton={false}
+                    render={<a href={filteredExportHref} download />}
+                  >
+                    বর্তমান ফিল্টার (.xlsx)
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+
+            {/* Mobile overflow menu for secondary actions */}
+            <div className="md:hidden">
+              <DropdownMenu>
+                <DropdownMenuTrigger
                   render={
-                    <a
-                      href={(() => {
-                        const qs = new URLSearchParams({ scope: "filtered" });
-                        if (initialFilters.search.trim()) {
-                          qs.set("q", initialFilters.search.trim());
-                        }
-                        if (initialFilters.categoryId) {
-                          qs.set("category", initialFilters.categoryId);
-                        }
-                        if (initialFilters.brandId) {
-                          qs.set("brand", initialFilters.brandId);
-                        }
-                        if (initialFilters.status !== "all") {
-                          qs.set("status", initialFilters.status);
-                        }
-                        if (initialFilters.lowStock) {
-                          qs.set("lowStock", "1");
-                        }
-                        return `/api/export/products?${qs.toString()}`;
-                      })()}
-                      download
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      className="size-11"
+                      aria-label="অন্যান্য অপশন"
                     />
                   }
                 >
-                  বর্তমান ফিল্টার (.xlsx)
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-            <LinkButton href="/products/new">
+                  <MoreHorizontal className="size-5" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-52">
+                  <DropdownMenuItem
+                    nativeButton={false}
+                    render={<Link href="/products/categories" />}
+                  >
+                    <FolderTree className="mr-2 size-4" />
+                    ক্যাটাগরি
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    nativeButton={false}
+                    render={<Link href="/products/brands" />}
+                  >
+                    <Tag className="mr-2 size-4" />
+                    ব্র্যান্ড
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    nativeButton={false}
+                    render={<Link href="/settings/units" />}
+                  >
+                    <Ruler className="mr-2 size-4" />
+                    ইউনিট
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    nativeButton={false}
+                    render={<a href="/api/export/products?scope=all" download />}
+                  >
+                    <Download className="mr-2 size-4" />
+                    সব পণ্য এক্সপোর্ট (.xlsx)
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    nativeButton={false}
+                    render={<a href={filteredExportHref} download />}
+                  >
+                    <Download className="mr-2 size-4" />
+                    বর্তমান ফিল্টার (.xlsx)
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+
+            <LinkButton href="/products/new" className="h-11 md:h-9">
               <Plus className="mr-1.5 size-4" />
               নতুন প্রোডাক্ট
             </LinkButton>
@@ -418,146 +484,286 @@ export function ProductsTable({
           </CardTitle>
 
           <div className="mt-3 flex flex-col gap-2">
-            <form onSubmit={handleSearchSubmit} className="flex gap-2">
-              <div className="relative flex-1">
-                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  value={searchInput}
-                  onChange={(e) => setSearchInput(e.target.value)}
-                  placeholder="নাম, SKU বা বারকোড দিয়ে খুঁজুন..."
-                  className="pl-8"
-                />
-              </div>
-              <Button type="submit" variant="secondary">
-                খুঁজুন
-              </Button>
-            </form>
+            <div className="flex items-center gap-2">
+              <SearchInput
+                value={searchInput}
+                onValueChange={setSearchInput}
+                onDebouncedChange={(next) => {
+                  router.replace(buildUrl({ search: next, page: 1 }));
+                }}
+                placeholder="নাম, ব্র্যান্ড বা SKU…"
+                containerClassName="flex-1"
+              />
 
-            <div className="flex flex-wrap items-center gap-2">
-              <Select
-                value={initialFilters.categoryId || "__ALL__"}
-                onValueChange={(val) => {
+              <MobileFilterSheet
+                activeCount={activeFilterCount}
+                title="প্রোডাক্ট ফিল্টার"
+                onReset={() => {
                   router.push(
                     buildUrl({
-                      categoryId: val === "__ALL__" ? "" : (val ?? ""),
+                      categoryId: "",
+                      brandId: "",
+                      status: "all",
+                      lowStock: false,
                       page: 1,
                     }),
                   );
                 }}
               >
-                <SelectTrigger className="w-full sm:w-48">
-                  <span className="truncate">{selectedCategoryLabel}</span>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__ALL__">সব ক্যাটাগরি</SelectItem>
-                  {categories.map((c) => (
-                    <SelectItem key={c.id} value={c.id}>
-                      {c.parentName ? `${c.parentName} → ${c.name}` : c.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-
-              <Select
-                value={initialFilters.brandId || "__ALL__"}
-                onValueChange={(val) => {
-                  router.push(
-                    buildUrl({
-                      brandId: val === "__ALL__" ? "" : (val ?? ""),
-                      page: 1,
-                    }),
-                  );
-                }}
-              >
-                <SelectTrigger className="w-full sm:w-40">
-                  <span className="truncate">{selectedBrandLabel}</span>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__ALL__">সব ব্র্যান্ড</SelectItem>
-                  {brands.map((b) => (
-                    <SelectItem key={b.id} value={b.id}>
-                      {b.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-
-              <Select
-                value={initialFilters.status}
-                onValueChange={(val) => {
-                  if (val) {
+                <Select
+                  value={initialFilters.categoryId || "__ALL__"}
+                  onValueChange={(val) => {
                     router.push(
                       buildUrl({
-                        status: val as "all" | "active" | "inactive",
+                        categoryId: val === "__ALL__" ? "" : (val ?? ""),
                         page: 1,
                       }),
                     );
-                  }
-                }}
-              >
-                <SelectTrigger className="w-full sm:w-36">
-                  <span>{STATUS_LABELS[initialFilters.status]}</span>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">সব স্ট্যাটাস</SelectItem>
-                  <SelectItem value="active">সক্রিয়</SelectItem>
-                  <SelectItem value="inactive">নিষ্ক্রিয়</SelectItem>
-                </SelectContent>
-              </Select>
+                  }}
+                >
+                  <SelectTrigger className="w-full md:w-44">
+                    <span className="truncate">{selectedCategoryLabel}</span>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__ALL__">সব ক্যাটাগরি</SelectItem>
+                    {categories.map((c) => (
+                      <SelectItem key={c.id} value={c.id}>
+                        {c.parentName ? `${c.parentName} → ${c.name}` : c.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
 
-              <Button
-                type="button"
-                variant={initialFilters.lowStock ? "destructive" : "outline"}
-                size="sm"
-                onClick={() =>
-                  router.push(
-                    buildUrl({ lowStock: !initialFilters.lowStock, page: 1 }),
-                  )
-                }
-              >
-                কম স্টক
-              </Button>
+                <Select
+                  value={initialFilters.brandId || "__ALL__"}
+                  onValueChange={(val) => {
+                    router.push(
+                      buildUrl({
+                        brandId: val === "__ALL__" ? "" : (val ?? ""),
+                        page: 1,
+                      }),
+                    );
+                  }}
+                >
+                  <SelectTrigger className="w-full md:w-36">
+                    <span className="truncate">{selectedBrandLabel}</span>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__ALL__">সব ব্র্যান্ড</SelectItem>
+                    {brands.map((b) => (
+                      <SelectItem key={b.id} value={b.id}>
+                        {b.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+
+                <Select
+                  value={initialFilters.status}
+                  onValueChange={(val) => {
+                    if (val) {
+                      router.push(
+                        buildUrl({
+                          status: val as "all" | "active" | "inactive",
+                          page: 1,
+                        }),
+                      );
+                    }
+                  }}
+                >
+                  <SelectTrigger className="w-full md:w-32">
+                    <span>{STATUS_LABELS[initialFilters.status]}</span>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">সব স্ট্যাটাস</SelectItem>
+                    <SelectItem value="active">সক্রিয়</SelectItem>
+                    <SelectItem value="inactive">নিষ্ক্রিয়</SelectItem>
+                  </SelectContent>
+                </Select>
+
+                <Button
+                  type="button"
+                  variant={initialFilters.lowStock ? "destructive" : "outline"}
+                  className="h-11 w-full md:h-9 md:w-auto"
+                  onClick={() =>
+                    router.push(
+                      buildUrl({ lowStock: !initialFilters.lowStock, page: 1 }),
+                    )
+                  }
+                >
+                  কম স্টক
+                </Button>
+              </MobileFilterSheet>
             </div>
           </div>
         </CardHeader>
 
         <CardContent>
           {items.length === 0 ? (
-            <div className="flex flex-col items-center justify-center rounded-lg border border-dashed py-12 text-center">
-              <p className="text-sm font-medium">কোনো প্রোডাক্ট পাওয়া যায়নি</p>
+            <div className="flex flex-col items-center justify-center rounded-lg border border-dashed py-12 text-center px-4">
+              <p className="text-sm font-medium">
+                {initialFilters.search.trim()
+                  ? `কোনো ফলাফল নেই — “${initialFilters.search.trim()}”`
+                  : "কোনো প্রোডাক্ট পাওয়া যায়নি"}
+              </p>
               <p className="mt-1 text-xs text-muted-foreground">
                 ফিল্টার পরিবর্তন করুন অথবা নতুন প্রোডাক্ট যোগ করুন।
               </p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  {table.getHeaderGroups().map((headerGroup) => (
-                    <TableRow key={headerGroup.id}>
-                      {headerGroup.headers.map((header) => (
-                        <TableHead key={header.id}>
-                          {header.isPlaceholder ? null : (
-                            <table.FlexRender header={header} />
+            <>
+              {/* Mobile Stacked Cards (< md) */}
+              <div className="space-y-2.5 md:hidden">
+                {items.map((p) => (
+                  <div
+                    key={p.id}
+                    data-testid="product-mobile-card"
+                    className="rounded-lg border bg-card p-3.5 space-y-2"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <Link
+                          href={`/products/${p.id}`}
+                          className="block break-words text-sm font-semibold leading-snug hover:underline"
+                        >
+                          <HighlightedText
+                            text={p.nameBn || p.name}
+                            query={initialFilters.search}
+                          />
+                        </Link>
+                        <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                          {p.brandName && (
+                            <>
+                              <HighlightedText
+                                text={p.brandName}
+                                query={initialFilters.search}
+                              />
+                              {" · "}
+                            </>
                           )}
-                        </TableHead>
-                      ))}
-                    </TableRow>
-                  ))}
-                </TableHeader>
-                <TableBody>
-                  {table.getRowModel().rows.map((row) => (
-                    <TableRow key={row.id}>
-                      {row.getAllCells().map((cell) => (
-                        <TableCell key={cell.id}>
-                          <table.FlexRender cell={cell} />
-                        </TableCell>
-                      ))}
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
+                          <span className="tabular-nums">
+                            <HighlightedText
+                              text={p.sku}
+                              query={initialFilters.search}
+                            />
+                          </span>
+                          {p.nameBn && (
+                            <>
+                              {" · "}
+                              <HighlightedText
+                                text={p.name}
+                                query={initialFilters.search}
+                              />
+                            </>
+                          )}
+                        </p>
+                      </div>
+
+                      <DropdownMenu>
+                        <DropdownMenuTrigger
+                          render={
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="size-10 shrink-0 -mr-1.5 -mt-1"
+                              aria-label="অ্যাকশন"
+                            />
+                          }
+                        >
+                          <MoreHorizontal className="size-5" />
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-44">
+                          <DropdownMenuItem
+                            nativeButton={false}
+                            render={<Link href={`/products/${p.id}`} />}
+                          >
+                            <Eye className="mr-2 size-4" />
+                            বিস্তারিত দেখুন
+                          </DropdownMenuItem>
+                          {canManage && (
+                            <>
+                              <DropdownMenuItem
+                                nativeButton={false}
+                                render={<Link href={`/products/${p.id}/edit`} />}
+                              >
+                                <Pencil className="mr-2 size-4" />
+                                সম্পাদনা
+                              </DropdownMenuItem>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem
+                                onClick={() => handleToggleActive(p)}
+                                disabled={togglingId === p.id}
+                              >
+                                <Power
+                                  className={
+                                    p.isActive
+                                      ? "mr-2 size-4 text-destructive"
+                                      : "mr-2 size-4 text-emerald-600"
+                                  }
+                                />
+                                {p.isActive ? "নিষ্ক্রিয় করুন" : "সক্রিয় করুন"}
+                              </DropdownMenuItem>
+                            </>
+                          )}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2 text-xs">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-medium">স্টক: {p.stockDisplay}</span>
+                        {p.isLowStock && (
+                          <Badge variant="destructive" className="text-[10px]">
+                            কম স্টক
+                          </Badge>
+                        )}
+                        {!p.isActive && (
+                          <Badge variant="outline" className="text-[10px]">
+                            নিষ্ক্রিয়
+                          </Badge>
+                        )}
+                      </div>
+                      <span className="whitespace-nowrap font-semibold tabular-nums text-sm">
+                        {p.baseSalePrice
+                          ? `${formatBDTBn(p.baseSalePrice)}/${p.baseUnitNameBn}`
+                          : "—"}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop Table (md+) */}
+              <div className="hidden overflow-x-auto md:block">
+                <Table>
+                  <TableHeader>
+                    {table.getHeaderGroups().map((headerGroup) => (
+                      <TableRow key={headerGroup.id}>
+                        {headerGroup.headers.map((header) => (
+                          <TableHead key={header.id}>
+                            {header.isPlaceholder ? null : (
+                              <table.FlexRender header={header} />
+                            )}
+                          </TableHead>
+                        ))}
+                      </TableRow>
+                    ))}
+                  </TableHeader>
+                  <TableBody>
+                    {table.getRowModel().rows.map((row) => (
+                      <TableRow key={row.id}>
+                        {row.getAllCells().map((cell) => (
+                          <TableCell key={cell.id}>
+                            <table.FlexRender cell={cell} />
+                          </TableCell>
+                        ))}
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            </>
           )}
 
           {totalPages > 1 && (

@@ -9,10 +9,10 @@ import {
   Eye,
   HandCoins,
   Loader2,
+  MoreHorizontal,
   Pencil,
   Plus,
   Power,
-  Search,
   UserCheck,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -40,9 +40,19 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { HighlightedText } from "@/components/ui/highlighted-text";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { LinkButton } from "@/components/ui/link-button";
+import { MobileFilterSheet } from "@/components/ui/mobile-filter-sheet";
+import { SearchInput } from "@/components/ui/search-input";
 import {
   Select,
   SelectContent,
@@ -239,24 +249,61 @@ export function EmployeesListView({
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
           <h1 className="text-2xl font-bold tracking-tight">কর্মচারী</h1>
           <p className="text-sm text-muted-foreground">
             কর্মচারী তালিকা, হাজিরা, অগ্রিম ও মাসিক বেতন ব্যবস্থাপনা
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2">
-          <LinkButton variant="outline" href="/employees/attendance">
-            <CalendarCheck className="mr-1.5 size-4" />
-            হাজিরা
-          </LinkButton>
-          <LinkButton variant="outline" href="/employees/salary">
-            <Banknote className="mr-1.5 size-4" />
-            বেতন শিট
-          </LinkButton>
-          <Button type="button" onClick={openCreate}>
+        <div className="flex items-center gap-2">
+          <div className="hidden items-center gap-2 md:flex">
+            <LinkButton variant="outline" href="/employees/attendance">
+              <CalendarCheck className="mr-1.5 size-4" />
+              হাজিরা
+            </LinkButton>
+            <LinkButton variant="outline" href="/employees/salary">
+              <Banknote className="mr-1.5 size-4" />
+              বেতন শিট
+            </LinkButton>
+          </div>
+
+          <div className="md:hidden">
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    className="size-11"
+                    aria-label="অন্যান্য অপশন"
+                  />
+                }
+              >
+                <MoreHorizontal className="size-5" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-44">
+                <DropdownMenuItem
+                  nativeButton={false}
+                  render={<Link href="/employees/attendance" />}
+                >
+                  <CalendarCheck className="mr-2 size-4" />
+                  হাজিরা
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  nativeButton={false}
+                  render={<Link href="/employees/salary" />}
+                >
+                  <Banknote className="mr-2 size-4" />
+                  বেতন শিট
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+
+          <Button type="button" onClick={openCreate} className="h-11 md:h-9">
             <Plus className="mr-1.5 size-4" />
             নতুন কর্মচারী
           </Button>
@@ -264,27 +311,33 @@ export function EmployeesListView({
       </div>
 
       {/* Summary Cards */}
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 sm:grid-cols-3">
         <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>কর্মচারী সংখ্যা</CardDescription>
-            <CardTitle className="text-2xl">
+          <CardHeader className="p-3.5 pb-3 sm:p-6 sm:pb-4">
+            <CardDescription className="text-xs sm:text-sm">
+              কর্মচারী সংখ্যা
+            </CardDescription>
+            <CardTitle className="whitespace-nowrap text-lg font-bold sm:text-2xl">
               {toBanglaDigits(String(items.filter((i) => i.isActive).length))} জন
             </CardTitle>
           </CardHeader>
         </Card>
         <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>মোট মাসিক বেতন (সক্রিয়)</CardDescription>
-            <CardTitle className="tabular-nums text-2xl">
+          <CardHeader className="p-3.5 pb-3 sm:p-6 sm:pb-4">
+            <CardDescription className="text-xs sm:text-sm">
+              মাসিক বেতন
+            </CardDescription>
+            <CardTitle className="whitespace-nowrap tabular-nums text-lg font-bold sm:text-2xl">
               {formatBDT(totalMonthlySalary)}
             </CardTitle>
           </CardHeader>
         </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>মোট বকেয়া অগ্রিম</CardDescription>
-            <CardTitle className="tabular-nums text-2xl text-amber-700 dark:text-amber-400">
+        <Card className="col-span-2 sm:col-span-1">
+          <CardHeader className="p-3.5 pb-3 sm:p-6 sm:pb-4">
+            <CardDescription className="text-xs sm:text-sm">
+              মোট বকেয়া অগ্রিম
+            </CardDescription>
+            <CardTitle className="whitespace-nowrap tabular-nums text-lg font-bold text-amber-700 sm:text-2xl dark:text-amber-400">
               {formatBDT(totalOutstandingAdvance)}
             </CardTitle>
           </CardHeader>
@@ -292,39 +345,34 @@ export function EmployeesListView({
       </div>
 
       {/* Search & Filter */}
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            router.push(buildUrl({ q: searchInput }));
+      <div className="flex items-center gap-2">
+        <SearchInput
+          value={searchInput}
+          onValueChange={setSearchInput}
+          onDebouncedChange={(next) => {
+            router.replace(buildUrl({ q: next }));
           }}
-          className="flex flex-1 gap-2 max-w-md"
-        >
-          <div className="relative flex-1">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="নাম, ফোন বা পদবি দিয়ে খুঁজুন..."
-              className="pl-8"
-            />
-          </div>
-          <Button type="submit" variant="secondary">
-            খুঁজুন
-          </Button>
-        </form>
+          placeholder="নাম বা ফোন…"
+          containerClassName="flex-1 md:max-w-md"
+        />
 
-        <Button
-          type="button"
-          size="sm"
-          variant={showInactive ? "secondary" : "outline"}
-          onClick={() => router.push(buildUrl({ inactive: !showInactive }))}
+        <MobileFilterSheet
+          activeCount={showInactive ? 1 : 0}
+          title="কর্মচারী ফিল্টার"
+          onReset={() => router.push(buildUrl({ inactive: false }))}
         >
-          {showInactive ? "নিষ্ক্রিয় লুকান" : "নিষ্ক্রিয় দেখান"}
-        </Button>
+          <Button
+            type="button"
+            className="h-11 w-full md:h-9 md:w-auto"
+            variant={showInactive ? "secondary" : "outline"}
+            onClick={() => router.push(buildUrl({ inactive: !showInactive }))}
+          >
+            {showInactive ? "নিষ্ক্রিয় লুকান" : "নিষ্ক্রিয় দেখান"}
+          </Button>
+        </MobileFilterSheet>
       </div>
 
-      {/* Table */}
+      {/* Table / Mobile Cards */}
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="flex items-center gap-2 text-base">
@@ -334,127 +382,252 @@ export function EmployeesListView({
         </CardHeader>
         <CardContent>
           {items.length === 0 ? (
-            <div className="py-12 text-center text-sm text-muted-foreground">
-              কোনো কর্মচারী পাওয়া যায়নি। &ldquo;নতুন কর্মচারী&rdquo; বাটনে ক্লিক করে
-              যোগ করুন।
+            <div className="py-12 text-center text-sm text-muted-foreground px-4">
+              {initialSearch.trim()
+                ? `কোনো ফলাফল নেই — “${initialSearch.trim()}”`
+                : "কোনো কর্মচারী পাওয়া যায়নি। “নতুন কর্মচারী” বাটনে ক্লিক করে যোগ করুন।"}
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>নাম ও পদবি</TableHead>
-                    <TableHead>ফোন</TableHead>
-                    <TableHead>যোগদান</TableHead>
-                    <TableHead className="text-right">মাসিক বেতন</TableHead>
-                    <TableHead className="text-right">বকেয়া অগ্রিম</TableHead>
-                    <TableHead>স্ট্যাটাস</TableHead>
-                    <TableHead className="text-right">অ্যাকশন</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {items.map((emp) => {
-                    const hasAdv = toDec(emp.outstandingAdvance).gt(0);
-                    return (
-                      <TableRow key={emp.id}>
-                        <TableCell>
+            <>
+              {/* Mobile Stacked Cards (< md) */}
+              <div className="space-y-2.5 md:hidden">
+                {items.map((emp) => {
+                  const hasAdv = toDec(emp.outstandingAdvance).gt(0);
+                  return (
+                    <div
+                      key={emp.id}
+                      className="rounded-lg border bg-card p-3.5 space-y-2"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
                           <Link
                             href={`/employees/${emp.id}`}
-                            className="font-medium hover:underline"
+                            className="block break-words text-sm font-semibold hover:underline"
                           >
-                            {emp.name}
+                            <HighlightedText
+                              text={emp.name}
+                              query={initialSearch}
+                            />
                           </Link>
-                          <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                            <span>{emp.designation ?? "—"}</span>
-                            {emp.userName && (
-                              <Badge variant="outline" className="text-[10px]">
-                                ইউজার: {emp.userName}
-                              </Badge>
+                          <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                            {emp.designation ?? "পদবি নেই"}
+                            {emp.phone && (
+                              <>
+                                {" · "}
+                                <span className="tabular-nums">
+                                  <HighlightedText
+                                    text={emp.phone}
+                                    query={initialSearch}
+                                  />
+                                </span>
+                              </>
                             )}
-                          </div>
-                        </TableCell>
-                        <TableCell className="tabular-nums text-xs sm:text-sm">
-                          {emp.phone ?? "—"}
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap text-xs sm:text-sm">
-                          {formatDateBn(emp.joinDate)}
-                        </TableCell>
-                        <TableCell className="text-right tabular-nums text-sm whitespace-nowrap">
-                          {formatBDT(emp.monthlySalary)}
-                        </TableCell>
-                        <TableCell
-                          className={
-                            hasAdv
-                              ? "text-right tabular-nums text-sm font-semibold text-amber-700 dark:text-amber-400 whitespace-nowrap"
-                              : "text-right tabular-nums text-sm text-muted-foreground whitespace-nowrap"
-                          }
-                        >
-                          {formatBDT(emp.outstandingAdvance)}
-                        </TableCell>
-                        <TableCell>
-                          <Badge
-                            variant={emp.isActive ? "secondary" : "outline"}
-                          >
-                            {emp.isActive ? "সক্রিয়" : "নিষ্ক্রিয়"}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <div className="flex justify-end gap-1">
-                            {emp.isActive && (
+                          </p>
+                        </div>
+
+                        <DropdownMenu>
+                          <DropdownMenuTrigger
+                            render={
                               <Button
                                 type="button"
-                                size="sm"
-                                variant="outline"
+                                variant="ghost"
+                                size="icon"
+                                className="size-10 shrink-0 -mr-1.5 -mt-1"
+                                aria-label="অ্যাকশন"
+                              />
+                            }
+                          >
+                            <MoreHorizontal className="size-5" />
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="w-44">
+                            {emp.isActive && (
+                              <DropdownMenuItem
                                 onClick={() => openAdvance(emp)}
-                                title="অগ্রিম দিন"
                               >
-                                <HandCoins className="mr-1 size-3.5" />
-                                অগ্রিম
-                              </Button>
+                                <HandCoins className="mr-2 size-4" />
+                                অগ্রিম দিন
+                              </DropdownMenuItem>
                             )}
-                            <LinkButton
-                              variant="outline"
-                              size="sm"
-                              href={`/employees/${emp.id}`}
-                              title="বিস্তারিত"
+                            <DropdownMenuItem
+                              nativeButton={false}
+                              render={<Link href={`/employees/${emp.id}`} />}
                             >
-                              <Eye className="size-3.5" />
-                            </LinkButton>
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              onClick={() => openEdit(emp)}
-                              title="সম্পাদনা"
-                            >
-                              <Pencil className="size-3.5" />
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
+                              <Eye className="mr-2 size-4" />
+                              বিস্তারিত
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => openEdit(emp)}>
+                              <Pencil className="mr-2 size-4" />
+                              সম্পাদনা
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
                               onClick={() => handleToggleActive(emp)}
                               disabled={isPending}
-                              title={
-                                emp.isActive ? "নিষ্ক্রিয় করুন" : "সক্রিয় করুন"
-                              }
                             >
                               <Power
                                 className={
                                   emp.isActive
-                                    ? "size-3.5 text-destructive"
-                                    : "size-3.5 text-emerald-600"
+                                    ? "mr-2 size-4 text-destructive"
+                                    : "mr-2 size-4 text-emerald-600"
                                 }
                               />
-                            </Button>
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            </div>
+                              {emp.isActive ? "নিষ্ক্রিয় করুন" : "সক্রিয় করুন"}
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2 text-xs">
+                        <div className="flex items-center gap-1.5">
+                          <Badge
+                            variant={emp.isActive ? "secondary" : "outline"}
+                            className="text-[10px]"
+                          >
+                            {emp.isActive ? "সক্রিয়" : "নিষ্ক্রিয়"}
+                          </Badge>
+                          {hasAdv && (
+                            <span className="whitespace-nowrap font-semibold tabular-nums text-amber-700 dark:text-amber-400">
+                              অগ্রিম: {formatBDT(emp.outstandingAdvance)}
+                            </span>
+                          )}
+                        </div>
+                        <span className="whitespace-nowrap text-sm font-bold tabular-nums">
+                          {formatBDT(emp.monthlySalary)}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Desktop Table (md+) */}
+              <div className="hidden overflow-x-auto md:block">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>নাম ও পদবি</TableHead>
+                      <TableHead>ফোন</TableHead>
+                      <TableHead>যোগদান</TableHead>
+                      <TableHead className="text-right">মাসিক বেতন</TableHead>
+                      <TableHead className="text-right">বকেয়া অগ্রিম</TableHead>
+                      <TableHead>স্ট্যাটাস</TableHead>
+                      <TableHead className="text-right">অ্যাকশন</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {items.map((emp) => {
+                      const hasAdv = toDec(emp.outstandingAdvance).gt(0);
+                      return (
+                        <TableRow key={emp.id}>
+                          <TableCell>
+                            <Link
+                              href={`/employees/${emp.id}`}
+                              className="font-medium hover:underline"
+                            >
+                              <HighlightedText
+                                text={emp.name}
+                                query={initialSearch}
+                              />
+                            </Link>
+                            <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                              <span>{emp.designation ?? "—"}</span>
+                              {emp.userName && (
+                                <Badge variant="outline" className="text-[10px]">
+                                  ইউজার: {emp.userName}
+                                </Badge>
+                              )}
+                            </div>
+                          </TableCell>
+                          <TableCell className="tabular-nums text-xs sm:text-sm">
+                            {emp.phone ? (
+                              <HighlightedText
+                                text={emp.phone}
+                                query={initialSearch}
+                              />
+                            ) : (
+                              "—"
+                            )}
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap text-xs sm:text-sm">
+                            {formatDateBn(emp.joinDate)}
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums text-sm whitespace-nowrap">
+                            {formatBDT(emp.monthlySalary)}
+                          </TableCell>
+                          <TableCell
+                            className={
+                              hasAdv
+                                ? "text-right tabular-nums text-sm font-semibold text-amber-700 dark:text-amber-400 whitespace-nowrap"
+                                : "text-right tabular-nums text-sm text-muted-foreground whitespace-nowrap"
+                            }
+                          >
+                            {formatBDT(emp.outstandingAdvance)}
+                          </TableCell>
+                          <TableCell>
+                            <Badge
+                              variant={emp.isActive ? "secondary" : "outline"}
+                            >
+                              {emp.isActive ? "সক্রিয়" : "নিষ্ক্রিয়"}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <div className="flex justify-end gap-1">
+                              {emp.isActive && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => openAdvance(emp)}
+                                  title="অগ্রিম দিন"
+                                >
+                                  <HandCoins className="mr-1 size-3.5" />
+                                  অগ্রিম
+                                </Button>
+                              )}
+                              <LinkButton
+                                variant="outline"
+                                size="sm"
+                                href={`/employees/${emp.id}`}
+                                title="বিস্তারিত"
+                              >
+                                <Eye className="size-3.5" />
+                              </LinkButton>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => openEdit(emp)}
+                                title="সম্পাদনা"
+                              >
+                                <Pencil className="size-3.5" />
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => handleToggleActive(emp)}
+                                disabled={isPending}
+                                title={
+                                  emp.isActive ? "নিষ্ক্রিয় করুন" : "সক্রিয় করুন"
+                                }
+                              >
+                                <Power
+                                  className={
+                                    emp.isActive
+                                      ? "size-3.5 text-destructive"
+                                      : "size-3.5 text-emerald-600"
+                                  }
+                                />
+                              </Button>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </div>
+            </>
           )}
         </CardContent>
       </Card>

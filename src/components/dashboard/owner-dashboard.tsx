@@ -83,34 +83,40 @@ export function OwnerDashboard({ userName, data }: OwnerDashboardProps) {
         </div>
       </div>
 
-      {/* 7 KPI Cards */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {/* 7 KPI Cards — 2 per row on mobile, 4 on desktop */}
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>আজকের বিক্রয় (নিট)</CardDescription>
-            <CardTitle className="tabular-nums text-[28px] font-bold leading-tight">
+          <CardHeader className="p-3.5 pb-3 sm:p-6 sm:pb-4">
+            <CardDescription className="text-xs sm:text-sm">
+              আজকের বিক্রয় (নিট)
+            </CardDescription>
+            <CardTitle className="whitespace-nowrap tabular-nums text-lg font-bold leading-tight sm:text-[28px]">
               {formatBDTBn(data.todayNetSales)}
             </CardTitle>
           </CardHeader>
         </Card>
 
         <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>আজকের লাভ (মোট)</CardDescription>
-            <CardTitle className="tabular-nums text-[28px] font-bold leading-tight text-emerald-700 dark:text-emerald-400">
+          <CardHeader className="p-3.5 pb-3 sm:p-6 sm:pb-4">
+            <CardDescription className="text-xs sm:text-sm">
+              আজকের লাভ (মোট)
+            </CardDescription>
+            <CardTitle className="whitespace-nowrap tabular-nums text-lg font-bold leading-tight text-emerald-700 sm:text-[28px] dark:text-emerald-400">
               {formatBDTBn(data.todayGrossProfit)}
             </CardTitle>
           </CardHeader>
         </Card>
 
         <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>এই মাসের নিট লাভ</CardDescription>
+          <CardHeader className="p-3.5 pb-3 sm:p-6 sm:pb-4">
+            <CardDescription className="text-xs sm:text-sm">
+              এই মাসের নিট লাভ
+            </CardDescription>
             <CardTitle
               className={
                 monthNetDec.lt(0)
-                  ? "tabular-nums text-[28px] font-bold leading-tight text-destructive"
-                  : "tabular-nums text-[28px] font-bold leading-tight text-emerald-700 dark:text-emerald-400"
+                  ? "whitespace-nowrap tabular-nums text-lg font-bold leading-tight text-destructive sm:text-[28px]"
+                  : "whitespace-nowrap tabular-nums text-lg font-bold leading-tight text-emerald-700 sm:text-[28px] dark:text-emerald-400"
               }
             >
               {formatBDTBn(data.monthNetProfit)}
@@ -120,12 +126,12 @@ export function OwnerDashboard({ userName, data }: OwnerDashboardProps) {
 
         <Link href="/accounts" className="block">
           <Card className="h-full transition-colors hover:bg-muted/40">
-            <CardHeader className="pb-2">
-              <CardDescription className="flex items-center justify-between">
-                <span>ক্যাশে আছে</span>
-                <Banknote className="size-4 text-emerald-600" />
+            <CardHeader className="p-3.5 pb-3 sm:p-6 sm:pb-4">
+              <CardDescription className="flex items-center justify-between gap-1 text-xs sm:text-sm">
+                <span className="truncate">ক্যাশে আছে</span>
+                <Banknote className="size-4 shrink-0 text-emerald-600" />
               </CardDescription>
-              <CardTitle className="tabular-nums text-[28px] font-bold leading-tight">
+              <CardTitle className="whitespace-nowrap tabular-nums text-lg font-bold leading-tight sm:text-[28px]">
                 {formatBDTBn(data.cashBalance)}
               </CardTitle>
             </CardHeader>
@@ -134,12 +140,12 @@ export function OwnerDashboard({ userName, data }: OwnerDashboardProps) {
 
         <Link href="/dues" className="block">
           <Card className="h-full transition-colors hover:bg-muted/40">
-            <CardHeader className="pb-2">
-              <CardDescription className="flex items-center justify-between">
-                <span>মোট পাওনা (কাস্টমার)</span>
-                <ArrowUpRight className="size-4 text-muted-foreground" />
+            <CardHeader className="p-3.5 pb-3 sm:p-6 sm:pb-4">
+              <CardDescription className="flex items-center justify-between gap-1 text-xs sm:text-sm">
+                <span className="truncate">মোট পাওনা</span>
+                <ArrowUpRight className="size-4 shrink-0 text-muted-foreground" />
               </CardDescription>
-              <CardTitle className="tabular-nums text-[28px] font-bold leading-tight text-emerald-700 dark:text-emerald-400">
+              <CardTitle className="whitespace-nowrap tabular-nums text-lg font-bold leading-tight text-emerald-700 sm:text-[28px] dark:text-emerald-400">
                 {formatBDTBn(data.totalReceivable)}
               </CardTitle>
             </CardHeader>
@@ -148,19 +154,19 @@ export function OwnerDashboard({ userName, data }: OwnerDashboardProps) {
 
         <Link href="/dues" className="block">
           <Card className="h-full transition-colors hover:bg-muted/40">
-            <CardHeader className="pb-2">
-              <CardDescription className="flex items-center justify-between">
-                <span>মোট দেনা (সাপ্লায়ার)</span>
-                <ArrowUpRight className="size-4 text-muted-foreground" />
+            <CardHeader className="p-3.5 pb-3 sm:p-6 sm:pb-4">
+              <CardDescription className="flex items-center justify-between gap-1 text-xs sm:text-sm">
+                <span className="truncate">মোট দেনা</span>
+                <ArrowUpRight className="size-4 shrink-0 text-muted-foreground" />
               </CardDescription>
-              <CardTitle className="tabular-nums text-[28px] font-bold leading-tight text-destructive">
+              <CardTitle className="whitespace-nowrap tabular-nums text-lg font-bold leading-tight text-destructive sm:text-[28px]">
                 {formatBDTBn(data.totalPayable)}
               </CardTitle>
             </CardHeader>
           </Card>
         </Link>
 
-        <Link href="/stock?low=1" className="block sm:col-span-2">
+        <Link href="/stock?low=1" className="col-span-2 block">
           <Card
             className={
               data.lowStockCount > 0
@@ -168,22 +174,22 @@ export function OwnerDashboard({ userName, data }: OwnerDashboardProps) {
                 : "h-full transition-colors hover:bg-muted/40"
             }
           >
-            <CardHeader className="pb-2">
-              <CardDescription className="flex items-center justify-between">
+            <CardHeader className="p-3.5 pb-3 sm:p-6 sm:pb-4">
+              <CardDescription className="flex items-center justify-between text-xs sm:text-sm">
                 <span>কম স্টক পণ্য (তালিকা দেখুন)</span>
                 <AlertTriangle
                   className={
                     data.lowStockCount > 0
-                      ? "size-4 text-destructive"
-                      : "size-4 text-muted-foreground"
+                      ? "size-4 shrink-0 text-destructive"
+                      : "size-4 shrink-0 text-muted-foreground"
                   }
                 />
               </CardDescription>
               <CardTitle
                 className={
                   data.lowStockCount > 0
-                    ? "tabular-nums text-[28px] font-bold leading-tight text-destructive"
-                    : "tabular-nums text-[28px] font-bold leading-tight"
+                    ? "whitespace-nowrap tabular-nums text-xl font-bold leading-tight text-destructive sm:text-[28px]"
+                    : "whitespace-nowrap tabular-nums text-xl font-bold leading-tight sm:text-[28px]"
                 }
               >
                 {toBanglaDigits(String(data.lowStockCount))} টি পণ্য

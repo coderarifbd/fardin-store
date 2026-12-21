@@ -124,10 +124,12 @@
   }
   html {
     @apply font-sans;
+    overflow-x: clip;
   }
   body {
     @apply bg-background text-foreground;
     line-height: 1.5;
+    overflow-x: clip;
   }
   table {
     font-size: 14px;

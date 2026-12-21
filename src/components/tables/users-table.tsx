@@ -1,13 +1,21 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { KeyRound, Pencil, Plus, Search } from "lucide-react";
+import { KeyRound, MoreHorizontal, Pencil, Plus } from "lucide-react";
 import { ResetPasswordDialog } from "@/components/forms/reset-password-dialog";
 import { UserFormDialog } from "@/components/forms/user-form-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { HighlightedText } from "@/components/ui/highlighted-text";
+import { MobileFilterSheet } from "@/components/ui/mobile-filter-sheet";
+import { SearchInput } from "@/components/ui/search-input";
 import {
   Select,
   SelectContent,
@@ -25,6 +33,7 @@ import {
 import type { Role } from "@/generated/prisma/client";
 import { toBanglaDigits } from "@/lib/money";
 import { ROLE_LABELS_BN } from "@/lib/navigation";
+import { rankEntityMatches } from "@/lib/search-utils";
 import type { UserListItem } from "@/lib/services/user";
 
 interface UsersTableProps {
@@ -62,20 +71,26 @@ export function UsersTable({ users, currentUserId }: UsersTableProps) {
   const [resetTarget, setResetTarget] = useState<UserListItem | null>(null);
 
   const filtered = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    return users.filter((u) => {
+    const base = users.filter((u) => {
       if (roleFilter !== "ALL" && u.role !== roleFilter) return false;
       if (statusFilter === "ACTIVE" && !u.isActive) return false;
       if (statusFilter === "INACTIVE" && u.isActive) return false;
-      if (query) {
-        return (
-          u.name.toLowerCase().includes(query) ||
-          u.phone.toLowerCase().includes(query)
-        );
-      }
       return true;
     });
+    const query = search.trim();
+    if (!query) return base;
+    return rankEntityMatches(
+      base,
+      (u) => ({
+        primary: u.name,
+        code: u.phone,
+      }),
+      query,
+    );
   }, [users, search, roleFilter, statusFilter]);
+
+  const activeFilterCount =
+    (roleFilter !== "ALL" ? 1 : 0) + (statusFilter !== "ALL" ? 1 : 0);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -101,14 +116,14 @@ export function UsersTable({ users, currentUserId }: UsersTableProps) {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
           <h1 className="text-2xl font-bold tracking-tight">ইউজার ম্যানেজমেন্ট</h1>
           <p className="text-sm text-muted-foreground">
             দোকানের ইউজার তৈরি, সম্পাদনা এবং পাসওয়ার্ড রিসেট করুন
           </p>
         </div>
-        <Button onClick={handleOpenCreate} className="w-full sm:w-auto">
+        <Button onClick={handleOpenCreate} className="h-11 md:h-9">
           <Plus className="mr-1.5 size-4" />
           নতুন ইউজার
         </Button>
@@ -120,21 +135,26 @@ export function UsersTable({ users, currentUserId }: UsersTableProps) {
             ইউজার তালিকা ({toBanglaDigits(String(filtered.length))})
           </CardTitle>
 
-          <div className="mt-3 flex flex-col gap-2 sm:flex-row">
-            <div className="relative flex-1">
-              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  setPage(1);
-                }}
-                placeholder="নাম বা ফোন নম্বর দিয়ে খুঁজুন..."
-                className="pl-8"
-              />
-            </div>
+          <div className="mt-3 flex items-center gap-2">
+            <SearchInput
+              value={search}
+              onValueChange={(next) => {
+                setSearch(next);
+                setPage(1);
+              }}
+              placeholder="নাম বা ফোন…"
+              containerClassName="flex-1"
+            />
 
-            <div className="flex gap-2">
+            <MobileFilterSheet
+              activeCount={activeFilterCount}
+              title="ইউজার ফিল্টার"
+              onReset={() => {
+                setRoleFilter("ALL");
+                setStatusFilter("ALL");
+                setPage(1);
+              }}
+            >
               <Select
                 value={roleFilter}
                 onValueChange={(val) => {
@@ -144,7 +164,7 @@ export function UsersTable({ users, currentUserId }: UsersTableProps) {
                   }
                 }}
               >
-                <SelectTrigger className="w-full sm:w-36">
+                <SelectTrigger className="w-full md:w-36">
                   <span>{ROLE_FILTER_LABELS[roleFilter]}</span>
                 </SelectTrigger>
                 <SelectContent>
@@ -164,7 +184,7 @@ export function UsersTable({ users, currentUserId }: UsersTableProps) {
                   }
                 }}
               >
-                <SelectTrigger className="w-full sm:w-36">
+                <SelectTrigger className="w-full md:w-36">
                   <span>{STATUS_FILTER_LABELS[statusFilter]}</span>
                 </SelectTrigger>
                 <SelectContent>
@@ -173,90 +193,167 @@ export function UsersTable({ users, currentUserId }: UsersTableProps) {
                   <SelectItem value="INACTIVE">নিষ্ক্রিয়</SelectItem>
                 </SelectContent>
               </Select>
-            </div>
+            </MobileFilterSheet>
           </div>
         </CardHeader>
 
         <CardContent>
           {pageItems.length === 0 ? (
-            <div className="flex flex-col items-center justify-center rounded-lg border border-dashed py-10 text-center">
-              <p className="text-sm font-medium">কোনো ইউজার পাওয়া যায়নি</p>
+            <div className="flex flex-col items-center justify-center rounded-lg border border-dashed py-10 text-center px-4">
+              <p className="text-sm font-medium">
+                {search.trim()
+                  ? `কোনো ফলাফল নেই — “${search.trim()}”`
+                  : "কোনো ইউজার পাওয়া যায়নি"}
+              </p>
               <p className="mt-1 text-xs text-muted-foreground">
                 ফিল্টার পরিবর্তন করুন অথবা নতুন ইউজার যোগ করুন।
               </p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>নাম</TableHead>
-                    <TableHead>ফোন নম্বর</TableHead>
-                    <TableHead>রোল</TableHead>
-                    <TableHead>স্ট্যাটাস</TableHead>
-                    <TableHead className="text-right">অ্যাকশন</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {pageItems.map((u) => {
-                    const isSelf = u.id === currentUserId;
-                    return (
-                      <TableRow key={u.id}>
-                        <TableCell className="font-medium">
-                          <span>{u.name}</span>
-                          {isSelf && (
-                            <Badge variant="outline" className="ml-2">
-                              আপনি
-                            </Badge>
-                          )}
-                        </TableCell>
-                        <TableCell className="tabular-nums text-xs sm:text-sm">
-                          {u.phone}
-                        </TableCell>
-                        <TableCell>
-                          <Badge
-                            variant={
-                              u.role === "OWNER" ? "default" : "secondary"
+            <>
+              {/* Mobile Stacked Cards (< md) */}
+              <div className="space-y-2.5 md:hidden">
+                {pageItems.map((u) => {
+                  const isSelf = u.id === currentUserId;
+                  return (
+                    <div
+                      key={u.id}
+                      className="rounded-lg border bg-card p-3.5 space-y-2"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <p className="break-words text-sm font-semibold">
+                            <HighlightedText text={u.name} query={search} />
+                            {isSelf && (
+                              <Badge variant="outline" className="ml-1.5 text-[10px]">
+                                আপনি
+                              </Badge>
+                            )}
+                          </p>
+                          <p className="mt-0.5 tabular-nums text-xs text-muted-foreground">
+                            <HighlightedText text={u.phone} query={search} />
+                          </p>
+                        </div>
+
+                        <DropdownMenu>
+                          <DropdownMenuTrigger
+                            render={
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                className="size-10 shrink-0 -mr-1.5 -mt-1"
+                                aria-label="অ্যাকশন"
+                              />
                             }
                           >
-                            {ROLE_LABELS_BN[u.role]}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>
-                          <Badge
-                            variant={u.isActive ? "secondary" : "destructive"}
-                          >
-                            {u.isActive ? "সক্রিয়" : "নিষ্ক্রিয়"}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <div className="flex justify-end gap-1.5">
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              onClick={() => handleOpenEdit(u)}
+                            <MoreHorizontal className="size-5" />
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="w-44">
+                            <DropdownMenuItem onClick={() => handleOpenEdit(u)}>
+                              <Pencil className="mr-2 size-4" />
+                              সম্পাদনা
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => handleOpenReset(u)}>
+                              <KeyRound className="mr-2 size-4" />
+                              পাসওয়ার্ড রিসেট
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 border-t pt-2">
+                        <Badge
+                          variant={u.role === "OWNER" ? "default" : "secondary"}
+                          className="text-[11px]"
+                        >
+                          {ROLE_LABELS_BN[u.role]}
+                        </Badge>
+                        <Badge
+                          variant={u.isActive ? "secondary" : "destructive"}
+                          className="text-[11px]"
+                        >
+                          {u.isActive ? "সক্রিয়" : "নিষ্ক্রিয়"}
+                        </Badge>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Desktop Table (md+) */}
+              <div className="hidden overflow-x-auto md:block">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>নাম</TableHead>
+                      <TableHead>ফোন নম্বর</TableHead>
+                      <TableHead>রোল</TableHead>
+                      <TableHead>স্ট্যাটাস</TableHead>
+                      <TableHead className="text-right">অ্যাকশন</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {pageItems.map((u) => {
+                      const isSelf = u.id === currentUserId;
+                      return (
+                        <TableRow key={u.id}>
+                          <TableCell className="font-medium">
+                            <HighlightedText text={u.name} query={search} />
+                            {isSelf && (
+                              <Badge variant="outline" className="ml-2">
+                                আপনি
+                              </Badge>
+                            )}
+                          </TableCell>
+                          <TableCell className="tabular-nums text-xs sm:text-sm">
+                            <HighlightedText text={u.phone} query={search} />
+                          </TableCell>
+                          <TableCell>
+                            <Badge
+                              variant={
+                                u.role === "OWNER" ? "default" : "secondary"
+                              }
                             >
-                              <Pencil className="size-3.5" />
-                              <span className="hidden sm:inline">এডিট</span>
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              onClick={() => handleOpenReset(u)}
+                              {ROLE_LABELS_BN[u.role]}
+                            </Badge>
+                          </TableCell>
+                          <TableCell>
+                            <Badge
+                              variant={u.isActive ? "secondary" : "destructive"}
                             >
-                              <KeyRound className="size-3.5" />
-                              <span className="hidden sm:inline">পাসওয়ার্ড</span>
-                            </Button>
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            </div>
+                              {u.isActive ? "সক্রিয়" : "নিষ্ক্রিয়"}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <div className="flex justify-end gap-1.5">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => handleOpenEdit(u)}
+                              >
+                                <Pencil className="size-3.5" />
+                                <span className="hidden sm:inline">এডিট</span>
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => handleOpenReset(u)}
+                              >
+                                <KeyRound className="size-3.5" />
+                                <span className="hidden sm:inline">পাসওয়ার্ড</span>
+                              </Button>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </div>
+            </>
           )}
 
           {totalPages > 1 && (

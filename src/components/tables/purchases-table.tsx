@@ -8,12 +8,21 @@ import {
   useTable,
   type ColumnDef,
 } from "@tanstack/react-table";
-import { Calendar, Eye, Pencil, Plus, Search } from "lucide-react";
+import { Calendar, Eye, MoreHorizontal, Pencil, Plus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { HighlightedText } from "@/components/ui/highlighted-text";
 import { LinkButton } from "@/components/ui/link-button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { MobileFilterSheet } from "@/components/ui/mobile-filter-sheet";
+import { SearchInput } from "@/components/ui/search-input";
 import {
   Select,
   SelectContent,
@@ -117,16 +126,12 @@ export function PurchasesTable({
     return query ? `/purchases?${query}` : "/purchases";
   };
 
-  const handleFilterSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    router.push(
-      buildUrl({
-        search: searchInput,
-        from: fromInput,
-        to: toInput,
-        page: 1,
-      }),
-    );
+  const activeFilterCount =
+    (initialFilters.supplierId ? 1 : 0) +
+    (initialFilters.status !== "ALL" ? 1 : 0);
+
+  const applyDateRange = (nextFrom: string, nextTo: string) => {
+    router.push(buildUrl({ from: nextFrom, to: nextTo, page: 1 }));
   };
 
   const columns = useMemo<ColumnDef<typeof features, PurchaseListItem>[]>(
@@ -150,7 +155,10 @@ export function PurchasesTable({
                 href={`/purchases/${row.original.id}`}
                 className="tabular-nums text-xs font-medium hover:underline sm:text-sm"
               >
-                {row.original.invoiceNo}
+                <HighlightedText
+                  text={row.original.invoiceNo}
+                  query={initialFilters.search}
+                />
               </Link>
               {row.original.isRevised && (
                 <Badge variant="outline" className="h-4 px-1 text-[10px]">
@@ -160,7 +168,11 @@ export function PurchasesTable({
             </div>
             {row.original.supplierMemoNo && (
               <div className="text-xs text-muted-foreground">
-                মেমো: {row.original.supplierMemoNo}
+                মেমো:{" "}
+                <HighlightedText
+                  text={row.original.supplierMemoNo}
+                  query={initialFilters.search}
+                />
               </div>
             )}
           </div>
@@ -172,9 +184,12 @@ export function PurchasesTable({
         cell: ({ row }) => (
           <Link
             href={`/suppliers/${row.original.supplierId}`}
-            className="text-sm hover:underline"
+            className="text-sm hover:underline break-words"
           >
-            {row.original.supplierName}
+            <HighlightedText
+              text={row.original.supplierName}
+              query={initialFilters.search}
+            />
           </Link>
         ),
       },
@@ -267,7 +282,7 @@ export function PurchasesTable({
         ),
       },
     ],
-    [],
+    [initialFilters.search],
   );
 
   const table = useTable({
@@ -285,18 +300,15 @@ export function PurchasesTable({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
           <h1 className="text-2xl font-bold tracking-tight">ক্রয় তালিকা</h1>
           <p className="text-sm text-muted-foreground">
             সাপ্লায়ার থেকে পণ্য ক্রয় ও স্টক ইন (Purchases)
           </p>
         </div>
 
-        <LinkButton
-          href="/purchases/new"
-          className="w-full sm:w-auto"
-        >
+        <LinkButton href="/purchases/new" className="h-11 md:h-9">
           <Plus className="mr-1.5 size-4" />
           নতুন ক্রয়
         </LinkButton>
@@ -304,155 +316,279 @@ export function PurchasesTable({
 
       <Card>
         <CardHeader className="pb-3">
-          <CardTitle className="text-base font-semibold">
-            ক্রয় ({toBanglaDigits(String(totalCount))})
+          <CardTitle className="flex items-center justify-between gap-2 text-base font-semibold">
+            <span>ক্রয় ({toBanglaDigits(String(totalCount))})</span>
+            <span className="text-xs font-semibold whitespace-nowrap tabular-nums text-muted-foreground md:hidden">
+              মোট: {formatBDT(sumTotal)}
+            </span>
           </CardTitle>
 
-          <form onSubmit={handleFilterSubmit} className="mt-3 space-y-2">
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <div className="relative flex-1">
-                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  value={searchInput}
-                  onChange={(e) => setSearchInput(e.target.value)}
-                  placeholder="ইনভয়েস বা মেমো নং দিয়ে খুঁজুন..."
-                  className="pl-8"
-                />
-              </div>
+          <div className="mt-3 flex items-center gap-2">
+            <SearchInput
+              value={searchInput}
+              onValueChange={setSearchInput}
+              onDebouncedChange={(next) => {
+                router.replace(buildUrl({ search: next, page: 1 }));
+              }}
+              placeholder="ইনভয়েস বা সাপ্লায়ার…"
+              containerClassName="flex-1"
+            />
 
-              <div className="flex flex-wrap items-center gap-1.5">
-                <Calendar className="size-4 text-muted-foreground" />
-                <Input
-                  type="date"
-                  value={fromInput}
-                  onChange={(e) => setFromInput(e.target.value)}
-                  className="w-36"
-                  aria-label="শুরুর তারিখ"
-                />
-                <span className="text-xs text-muted-foreground">থেকে</span>
-                <Input
-                  type="date"
-                  value={toInput}
-                  onChange={(e) => setToInput(e.target.value)}
-                  className="w-36"
-                  aria-label="শেষ তারিখ"
-                />
-                <Button type="submit" size="sm" variant="secondary">
-                  ফিল্টার
-                </Button>
-              </div>
-            </div>
+            <MobileFilterSheet
+              activeCount={activeFilterCount}
+              title="ক্রয় ফিল্টার"
+              onReset={() => {
+                router.push(
+                  buildUrl({ supplierId: "", status: "ALL", page: 1 }),
+                );
+              }}
+            >
+              <div className="flex flex-col gap-2 md:flex-row md:items-center">
+                <div className="flex items-center gap-1.5">
+                  <Calendar className="hidden size-4 text-muted-foreground md:block" />
+                  <Input
+                    type="date"
+                    value={fromInput}
+                    onChange={(e) => {
+                      setFromInput(e.target.value);
+                      applyDateRange(e.target.value, toInput);
+                    }}
+                    className="flex-1 md:w-36"
+                    aria-label="শুরুর তারিখ"
+                  />
+                  <span className="text-xs text-muted-foreground">থেকে</span>
+                  <Input
+                    type="date"
+                    value={toInput}
+                    onChange={(e) => {
+                      setToInput(e.target.value);
+                      applyDateRange(fromInput, e.target.value);
+                    }}
+                    className="flex-1 md:w-36"
+                    aria-label="শেষ তারিখ"
+                  />
+                </div>
 
-            <div className="flex flex-wrap gap-2">
-              <Select
-                value={initialFilters.supplierId || "__ALL__"}
-                onValueChange={(val) => {
-                  router.push(
-                    buildUrl({
-                      supplierId: val === "__ALL__" ? "" : (val ?? ""),
-                      page: 1,
-                    }),
-                  );
-                }}
-              >
-                <SelectTrigger className="w-full sm:w-52">
-                  <span className="truncate">{selectedSupplierLabel}</span>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__ALL__">সব সাপ্লায়ার</SelectItem>
-                  {suppliers.map((s) => (
-                    <SelectItem key={s.id} value={s.id}>
-                      {s.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-
-              <Select
-                value={initialFilters.status}
-                onValueChange={(val) => {
-                  if (val) {
+                <Select
+                  value={initialFilters.supplierId || "__ALL__"}
+                  onValueChange={(val) => {
                     router.push(
-                      buildUrl({ status: val as "ALL" | DocStatus, page: 1 }),
+                      buildUrl({
+                        supplierId: val === "__ALL__" ? "" : (val ?? ""),
+                        page: 1,
+                      }),
                     );
-                  }
-                }}
-              >
-                <SelectTrigger className="w-full sm:w-40">
-                  <span>{STATUS_FILTER_LABELS[initialFilters.status]}</span>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="ALL">সব স্ট্যাটাস</SelectItem>
-                  <SelectItem value="POSTED">পোস্টেড</SelectItem>
-                  <SelectItem value="DRAFT">খসড়া</SelectItem>
-                  <SelectItem value="CANCELLED">বাতিল</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          </form>
+                  }}
+                >
+                  <SelectTrigger className="w-full md:w-48">
+                    <span className="truncate">{selectedSupplierLabel}</span>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__ALL__">সব সাপ্লায়ার</SelectItem>
+                    {suppliers.map((s) => (
+                      <SelectItem key={s.id} value={s.id}>
+                        {s.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+
+                <Select
+                  value={initialFilters.status}
+                  onValueChange={(val) => {
+                    if (val) {
+                      router.push(
+                        buildUrl({ status: val as "ALL" | DocStatus, page: 1 }),
+                      );
+                    }
+                  }}
+                >
+                  <SelectTrigger className="w-full md:w-36">
+                    <span>{STATUS_FILTER_LABELS[initialFilters.status]}</span>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">সব স্ট্যাটাস</SelectItem>
+                    <SelectItem value="POSTED">পোস্টেড</SelectItem>
+                    <SelectItem value="DRAFT">খসড়া</SelectItem>
+                    <SelectItem value="CANCELLED">বাতিল</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </MobileFilterSheet>
+          </div>
         </CardHeader>
 
         <CardContent>
           {items.length === 0 ? (
-            <div className="flex flex-col items-center justify-center rounded-lg border border-dashed py-12 text-center">
-              <p className="text-sm font-medium">কোনো ক্রয় পাওয়া যায়নি</p>
+            <div className="flex flex-col items-center justify-center rounded-lg border border-dashed py-12 text-center px-4">
+              <p className="text-sm font-medium">
+                {initialFilters.search.trim()
+                  ? `কোনো ফলাফল নেই — “${initialFilters.search.trim()}”`
+                  : "কোনো ক্রয় পাওয়া যায়নি"}
+              </p>
               <p className="mt-1 text-xs text-muted-foreground">
                 তারিখ বা ফিল্টার পরিবর্তন করুন অথবা নতুন ক্রয় যোগ করুন।
               </p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  {table.getHeaderGroups().map((hg) => (
-                    <TableRow key={hg.id}>
-                      {hg.headers.map((header) => (
-                        <TableHead key={header.id}>
-                          {header.isPlaceholder ? null : (
-                            <table.FlexRender header={header} />
-                          )}
-                        </TableHead>
-                      ))}
-                    </TableRow>
-                  ))}
-                </TableHeader>
-                <TableBody>
-                  {table.getRowModel().rows.map((row) => (
-                    <TableRow key={row.id}>
-                      {row.getAllCells().map((cell) => (
-                        <TableCell key={cell.id}>
-                          <table.FlexRender cell={cell} />
-                        </TableCell>
-                      ))}
-                    </TableRow>
-                  ))}
-                </TableBody>
-                <TableFooter>
-                  <TableRow>
-                    <TableCell colSpan={3} className="font-semibold">
-                      মোট
-                      {initialFilters.status === "ALL" ? " (বাতিল বাদে)" : ""}
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums font-bold">
-                      {formatBDT(sumTotal)}
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums font-bold">
-                      {formatBDT(sumPaid)}
-                    </TableCell>
-                    <TableCell
-                      className={
-                        sumDueDec.gt(0)
-                          ? "text-right tabular-nums font-bold text-destructive"
-                          : "text-right tabular-nums font-bold"
-                      }
+            <>
+              {/* Mobile Stacked Cards (< md) */}
+              <div className="space-y-2.5 md:hidden">
+                {items.map((p) => {
+                  const dueDec = toDec(p.due);
+                  return (
+                    <div
+                      key={p.id}
+                      className="rounded-lg border bg-card p-3.5 space-y-2"
                     >
-                      {formatBDT(sumDueDec)}
-                    </TableCell>
-                    <TableCell colSpan={2} />
-                  </TableRow>
-                </TableFooter>
-              </Table>
-            </div>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Link
+                              href={`/purchases/${p.id}`}
+                              className="tabular-nums text-sm font-semibold hover:underline"
+                            >
+                              <HighlightedText
+                                text={p.invoiceNo}
+                                query={initialFilters.search}
+                              />
+                            </Link>
+                            {p.isRevised && (
+                              <Badge variant="outline" className="h-4 px-1 text-[10px]">
+                                সংশোধিত
+                              </Badge>
+                            )}
+                          </div>
+                          <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                            <HighlightedText
+                              text={p.supplierName}
+                              query={initialFilters.search}
+                            />
+                            {" · "}
+                            {formatDateBn(p.date)}
+                          </p>
+                        </div>
+
+                        <DropdownMenu>
+                          <DropdownMenuTrigger
+                            render={
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                className="size-10 shrink-0 -mr-1.5 -mt-1"
+                                aria-label="অ্যাকশন"
+                              />
+                            }
+                          >
+                            <MoreHorizontal className="size-5" />
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="w-44">
+                            <DropdownMenuItem
+                              nativeButton={false}
+                              render={<Link href={`/purchases/${p.id}`} />}
+                            >
+                              <Eye className="mr-2 size-4" />
+                              বিস্তারিত দেখুন
+                            </DropdownMenuItem>
+                            {(p.status === "DRAFT" || p.canEditPosted) && (
+                              <DropdownMenuItem
+                                nativeButton={false}
+                                render={<Link href={`/purchases/${p.id}/edit`} />}
+                              >
+                                <Pencil className="mr-2 size-4" />
+                                {p.status === "DRAFT"
+                                  ? "খসড়া সম্পাদনা"
+                                  : "ক্রয় এডিট"}
+                              </DropdownMenuItem>
+                            )}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2 text-xs">
+                        <Badge
+                          variant={
+                            p.status === "POSTED"
+                              ? "secondary"
+                              : p.status === "CANCELLED"
+                                ? "destructive"
+                                : "outline"
+                          }
+                          className="text-[10px]"
+                        >
+                          {STATUS_LABELS_BN[p.status]}
+                        </Badge>
+                        <div className="flex items-center gap-2 whitespace-nowrap tabular-nums">
+                          {dueDec.gt(0) && p.status !== "CANCELLED" && (
+                            <span className="font-semibold text-destructive">
+                              বাকি {formatBDT(dueDec)}
+                            </span>
+                          )}
+                          <span className="text-sm font-bold">
+                            {formatBDT(p.total)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Desktop Table (md+) */}
+              <div className="hidden overflow-x-auto md:block">
+                <Table>
+                  <TableHeader>
+                    {table.getHeaderGroups().map((hg) => (
+                      <TableRow key={hg.id}>
+                        {hg.headers.map((header) => (
+                          <TableHead key={header.id}>
+                            {header.isPlaceholder ? null : (
+                              <table.FlexRender header={header} />
+                            )}
+                          </TableHead>
+                        ))}
+                      </TableRow>
+                    ))}
+                  </TableHeader>
+                  <TableBody>
+                    {table.getRowModel().rows.map((row) => (
+                      <TableRow key={row.id}>
+                        {row.getAllCells().map((cell) => (
+                          <TableCell key={cell.id}>
+                            <table.FlexRender cell={cell} />
+                          </TableCell>
+                        ))}
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                  <TableFooter>
+                    <TableRow>
+                      <TableCell colSpan={3} className="font-semibold">
+                        মোট
+                        {initialFilters.status === "ALL" ? " (বাতিল বাদে)" : ""}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums font-bold">
+                        {formatBDT(sumTotal)}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums font-bold">
+                        {formatBDT(sumPaid)}
+                      </TableCell>
+                      <TableCell
+                        className={
+                          sumDueDec.gt(0)
+                            ? "text-right tabular-nums font-bold text-destructive"
+                            : "text-right tabular-nums font-bold"
+                        }
+                      >
+                        {formatBDT(sumDueDec)}
+                      </TableCell>
+                      <TableCell colSpan={2} />
+                    </TableRow>
+                  </TableFooter>
+                </Table>
+              </div>
+            </>
           )}
 
           {totalPages > 1 && (
