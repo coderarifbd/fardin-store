@@ -121,6 +121,8 @@ function createMockImportDb() {
   const auditLogs: Array<{ action: string; entity: string; after?: unknown }> =
     [];
   const counters = new Map<string, number>();
+  let counterWriteCalls = 0;
+  let lastTxOptions: { maxWait?: number; timeout?: number } | undefined;
 
   const tx = {
     counter: {
@@ -135,6 +137,7 @@ function createMockImportDb() {
         where: { key: string };
         data: { value: { increment: number } };
       }) => {
+        counterWriteCalls += 1;
         const next = (counters.get(where.key) ?? 0) + data.value.increment;
         counters.set(where.key, next);
         return { value: next };
@@ -148,6 +151,7 @@ function createMockImportDb() {
         create: { key: string; value: number };
         update: { value: { increment: number } };
       }) => {
+        counterWriteCalls += 1;
         if (counters.has(where.key)) {
           const next = counters.get(where.key)! + update.value.increment;
           counters.set(where.key, next);
@@ -177,7 +181,24 @@ function createMockImportDb() {
       },
     },
     product: {
-      findMany: async () => products,
+      findMany: async (args?: {
+        where?: { sku?: { in?: string[] } };
+        include?: { productUnits?: boolean };
+      }) => {
+        const skuSet = args?.where?.sku?.in
+          ? new Set(args.where.sku.in)
+          : null;
+        const list = skuSet
+          ? products.filter((p) => skuSet.has(p.sku))
+          : products;
+        if (args?.include?.productUnits) {
+          return list.map((p) => ({
+            ...p,
+            productUnits: productUnits.filter((pu) => pu.productId === p.id),
+          }));
+        }
+        return list;
+      },
       findUnique: async ({ where }: { where: { sku: string } }) => {
         const p = products.find((x) => x.sku === where.sku);
         if (!p) return null;
@@ -309,11 +330,19 @@ function createMockImportDb() {
 
   const client = {
     ...tx,
-    $transaction: async <T>(fn: (c: typeof tx) => Promise<T>) => fn(tx),
+    $transaction: async <T>(
+      fn: (c: typeof tx) => Promise<T>,
+      opts?: { maxWait?: number; timeout?: number },
+    ) => {
+      lastTxOptions = opts;
+      return fn(tx);
+    },
   };
 
   return {
     client: client as unknown as typeof db,
+    getCounterWriteCalls: () => counterWriteCalls,
+    getLastTxOptions: () => lastTxOptions,
     state: {
       categories,
       brands,
@@ -548,6 +577,30 @@ describe("Phase 13 — Bulk Import", () => {
     expect(res2.openingStockCount).toBe(0);
     expect(mock.state.stockMovements).toHaveLength(3);
     expect(wire.stockQty).toBe("300.000");
+  });
+
+  it("reserves SKUs in one counter write and sets extended transaction timeout for large imports", async () => {
+    const mock = createMockImportDb();
+    const rows = Array.from({ length: 50 }, (_, idx) => [
+      "",
+      `Bulk Item ${idx + 1}`,
+      `বাল্ক পণ্য ${idx + 1}`,
+      "লাইট",
+      "LOCAL",
+      "পিস",
+      5,
+      100,
+      70,
+    ]);
+    const buf = await makeProductWorkbookBuffer(rows);
+
+    const res = await commitImport("products", buf, "owner-1", mock.client);
+    expect(res.createdCount).toBe(50);
+    expect(mock.getCounterWriteCalls()).toBe(1);
+    expect(mock.getLastTxOptions()?.timeout).toBeGreaterThanOrEqual(60_000);
+    expect(mock.state.products).toHaveLength(50);
+    expect(mock.state.products[0]?.sku).toBe("P-0001");
+    expect(mock.state.products[49]?.sku).toBe("P-0050");
   });
 
   it("blocks import when a non-blank SKU does not exist in DB, or unit/qty is invalid", async () => {

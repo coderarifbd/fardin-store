@@ -2,6 +2,8 @@ import { Suspense } from "react";
 import { BulkImportView } from "@/components/settings/bulk-import-view";
 import { requirePageRole } from "@/lib/auth-helpers";
 
+export const maxDuration = 60;
+
 async function ImportContent() {
   await requirePageRole("OWNER");
   return <BulkImportView />;

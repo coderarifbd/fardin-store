@@ -679,5 +679,5 @@ export async function restoreBackupFromZip(
       restoredCounts,
       totalRowsRestored,
     };
-  });
+  }, { maxWait: 20_000, timeout: 120_000 });
 }

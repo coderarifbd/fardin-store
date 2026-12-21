@@ -170,48 +170,69 @@ export function formatProductSku(num: number): string {
  *   concurrent saves never receive the same SKU.
  * - Numbers are never reused even if products are deactivated.
  */
-export async function nextProductSku(
+/**
+ * Atomically reserves `count` sequential product SKUs in a single counter update.
+ * Used by bulk import so importing hundreds of products makes 1 counter query
+ * instead of N queries (preventing interactive transaction timeouts).
+ */
+export async function reserveProductSkus(
   tx: Pick<Prisma.TransactionClient, "counter" | "product">,
-): Promise<string> {
+  count: number,
+): Promise<string[]> {
+  if (count <= 0) return [];
+
   const existing = await tx.counter.findUnique({
     where: { key: PRODUCT_SKU_COUNTER_KEY },
     select: { value: true },
   });
 
+  let endValue: number;
   if (existing) {
     const updated = await tx.counter.update({
       where: { key: PRODUCT_SKU_COUNTER_KEY },
-      data: { value: { increment: 1 } },
+      data: { value: { increment: count } },
       select: { value: true },
     });
-    return formatProductSku(updated.value);
-  }
+    endValue = updated.value;
+  } else {
+    const products = await tx.product.findMany({
+      where: { sku: { startsWith: "P-" } },
+      select: { sku: true },
+    });
 
-  // First-use initialization fallback (e.g. fresh DB or mocked unit test)
-  const products = await tx.product.findMany({
-    where: { sku: { startsWith: "P-" } },
-    select: { sku: true },
-  });
-
-  let maxNum = 0;
-  for (const p of products) {
-    const match = /^P-(\d+)$/i.exec(p.sku.trim());
-    if (match) {
-      const n = Number.parseInt(match[1], 10);
-      if (Number.isFinite(n) && n > maxNum) {
-        maxNum = n;
+    let maxNum = 0;
+    for (const p of products) {
+      const match = /^P-(\d+)$/i.exec(p.sku.trim());
+      if (match) {
+        const n = Number.parseInt(match[1], 10);
+        if (Number.isFinite(n) && n > maxNum) {
+          maxNum = n;
+        }
       }
     }
+
+    const upserted = await tx.counter.upsert({
+      where: { key: PRODUCT_SKU_COUNTER_KEY },
+      create: { key: PRODUCT_SKU_COUNTER_KEY, value: maxNum + count },
+      update: { value: { increment: count } },
+      select: { value: true },
+    });
+    endValue = upserted.value;
   }
 
-  const upserted = await tx.counter.upsert({
-    where: { key: PRODUCT_SKU_COUNTER_KEY },
-    create: { key: PRODUCT_SKU_COUNTER_KEY, value: maxNum + 1 },
-    update: { value: { increment: 1 } },
-    select: { value: true },
-  });
+  const startValue = endValue - count + 1;
+  const skus: string[] = [];
+  for (let n = startValue; n <= endValue; n++) {
+    skus.push(formatProductSku(n));
+  }
+  return skus;
+}
 
-  return formatProductSku(upserted.value);
+export async function nextProductSku(
+  tx: Pick<Prisma.TransactionClient, "counter" | "product">,
+): Promise<string> {
+  const [sku] = await reserveProductSkus(tx, 1);
+  return sku!;
 }
 
 export interface ProductListItem {

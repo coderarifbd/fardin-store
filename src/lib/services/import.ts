@@ -10,7 +10,7 @@ import { db } from "@/lib/db";
 import { dhakaNow } from "@/lib/dates";
 import { div, round2, toDec } from "@/lib/money";
 import { writeAuditLog } from "@/lib/services/audit";
-import { nextProductSku } from "@/lib/services/product";
+import { reserveProductSkus } from "@/lib/services/product";
 import { standardFactor, toBase, validateQty } from "@/lib/units-core";
 
 export type ImportEntityType = "products" | "customers" | "suppliers";
@@ -897,6 +897,24 @@ export async function parseAndValidateImport(
   };
 }
 
+const BULK_TX_OPTIONS = {
+  maxWait: 20_000,
+  timeout: 120_000,
+} as const;
+
+const BULK_CHUNK_SIZE = 15;
+
+async function runInChunks<T>(
+  items: readonly T[],
+  chunkSize: number,
+  worker: (item: T) => Promise<void>,
+): Promise<void> {
+  for (let i = 0; i < items.length; i += chunkSize) {
+    const chunk = items.slice(i, i + chunkSize);
+    await Promise.all(chunk.map(worker));
+  }
+}
+
 export async function commitImport(
   type: ImportEntityType,
   fileBuffer: Buffer | Uint8Array,
@@ -923,53 +941,111 @@ export async function commitImport(
     let openingStockCount = 0;
 
     if (type === "products" && preview.productRows) {
-      const [categories, brands] = await Promise.all([
+      const parsedRows = preview.productRows.map((row) => row._parsed!);
+      const skusToLookup = parsedRows
+        .map((p) => p.sku)
+        .filter((s): s is string => Boolean(s));
+
+      const [categories, brands, existingProducts] = await Promise.all([
         tx.category.findMany({ select: { id: true, name: true } }),
         tx.brand.findMany({ select: { id: true, name: true } }),
+        skusToLookup.length > 0
+          ? tx.product.findMany({
+              where: { sku: { in: skusToLookup } },
+              include: { productUnits: true },
+            })
+          : Promise.resolve([]),
       ]);
+
       const catByLower = new Map(
         categories.map((c) => [c.name.trim().toLowerCase(), c.id]),
       );
       const brandByLower = new Map(
         brands.map((b) => [b.name.trim().toLowerCase(), b.id]),
       );
+      const existingBySku = new Map(
+        existingProducts.map((p) => [p.sku, p]),
+      );
 
-      for (const row of preview.productRows) {
-        const parsed = row._parsed!;
-        const catKey = parsed.categoryName.trim().toLowerCase();
-        let categoryId = catByLower.get(catKey);
-        if (!categoryId) {
-          const createdCat = await tx.category.create({
-            data: { name: parsed.categoryName.trim() },
-          });
-          categoryId = createdCat.id;
-          catByLower.set(catKey, categoryId);
+      // 1. Batch-create any missing categories and brands
+      const missingCatMap = new Map<string, string>();
+      const missingBrandMap = new Map<string, string>();
+      for (const parsed of parsedRows) {
+        const catTrim = parsed.categoryName.trim();
+        const catKey = catTrim.toLowerCase();
+        if (!catByLower.has(catKey) && !missingCatMap.has(catKey)) {
+          missingCatMap.set(catKey, catTrim);
         }
-
-        let brandId: string | null = null;
         if (parsed.brandName) {
-          const brandKey = parsed.brandName.trim().toLowerCase();
-          brandId = brandByLower.get(brandKey) ?? null;
-          if (!brandId) {
-            const createdBrand = await tx.brand.create({
-              data: { name: parsed.brandName.trim() },
-            });
-            brandId = createdBrand.id;
-            brandByLower.set(brandKey, brandId);
+          const brTrim = parsed.brandName.trim();
+          const brKey = brTrim.toLowerCase();
+          if (!brandByLower.has(brKey) && !missingBrandMap.has(brKey)) {
+            missingBrandMap.set(brKey, brTrim);
           }
         }
+      }
 
+      if (missingCatMap.size > 0) {
+        await runInChunks(
+          Array.from(missingCatMap.entries()),
+          BULK_CHUNK_SIZE,
+          async ([key, name]) => {
+            const created = await tx.category.create({ data: { name } });
+            catByLower.set(key, created.id);
+          },
+        );
+      }
+
+      if (missingBrandMap.size > 0) {
+        await runInChunks(
+          Array.from(missingBrandMap.entries()),
+          BULK_CHUNK_SIZE,
+          async ([key, name]) => {
+            const created = await tx.brand.create({ data: { name } });
+            brandByLower.set(key, created.id);
+          },
+        );
+      }
+
+      // 2. Partition rows into updates vs creates
+      const rowsToUpdate: Array<{
+        parsed: (typeof parsedRows)[number];
+        existing: (typeof existingProducts)[number];
+        categoryId: string;
+        brandId: string | null;
+      }> = [];
+      const rowsToCreate: Array<{
+        parsed: (typeof parsedRows)[number];
+        categoryId: string;
+        brandId: string | null;
+      }> = [];
+
+      for (const parsed of parsedRows) {
+        const categoryId = catByLower.get(
+          parsed.categoryName.trim().toLowerCase(),
+        )!;
+        const brandId = parsed.brandName
+          ? (brandByLower.get(parsed.brandName.trim().toLowerCase()) ?? null)
+          : null;
         const existing = parsed.sku
-          ? await tx.product.findUnique({
-              where: { sku: parsed.sku },
-              include: {
-                productUnits: true,
-              },
-            })
+          ? (existingBySku.get(parsed.sku) ?? null)
           : null;
 
         if (existing) {
-          // Check if anything actually changed — NEVER touch stockQty or avgCost!
+          rowsToUpdate.push({ parsed, existing, categoryId, brandId });
+        } else {
+          rowsToCreate.push({ parsed, categoryId, brandId });
+        }
+      }
+
+      // 3. Reserve ALL sequential SKUs for new products in ONE atomic counter update
+      const allocatedSkus = await reserveProductSkus(tx, rowsToCreate.length);
+
+      // 4. Process updates in bounded parallel chunks (NEVER touch stockQty or avgCost)
+      await runInChunks(
+        rowsToUpdate,
+        BULK_CHUNK_SIZE,
+        async ({ parsed, existing, categoryId, brandId }) => {
           const nextIsActive =
             parsed.isActive !== null ? parsed.isActive : existing.isActive;
           const productFieldsChanged =
@@ -995,7 +1071,7 @@ export async function commitImport(
 
           if (!productFieldsChanged && unitsToUpsert.length === 0) {
             unchangedCount += 1;
-            continue;
+            return;
           }
 
           if (productFieldsChanged) {
@@ -1037,16 +1113,26 @@ export async function commitImport(
             });
           }
           updatedCount += 1;
-        } else {
+        },
+      );
+
+      // 5. Process creates in bounded parallel chunks
+      const createsWithSkus = rowsToCreate.map((entry, idx) => ({
+        ...entry,
+        sku: allocatedSkus[idx]!,
+      }));
+
+      await runInChunks(
+        createsWithSkus,
+        BULK_CHUNK_SIZE,
+        async ({ parsed, categoryId, brandId, sku }) => {
           const hasOpen =
             parsed.openingQtyBase !== null &&
             toDec(parsed.openingQtyBase).gt(0);
 
-          const generatedSku = await nextProductSku(tx);
-
           const product = await tx.product.create({
             data: {
-              sku: generatedSku,
+              sku,
               name: parsed.name,
               nameBn: parsed.nameBn,
               categoryId,
@@ -1087,19 +1173,27 @@ export async function commitImport(
             openingStockCount += 1;
           }
           createdCount += 1;
-        }
-      }
+        },
+      );
     } else if (type === "customers" && preview.partyRows) {
-      for (const row of preview.partyRows) {
+      const existingCustomers = await tx.customer.findMany({
+        where: { isWalkIn: false },
+        select: { id: true, name: true, phone: true, address: true },
+      });
+      const byPhone = new Map<string, (typeof existingCustomers)[number]>();
+      const byNameNoPhone = new Map<
+        string,
+        (typeof existingCustomers)[number]
+      >();
+      for (const c of existingCustomers) {
+        if (c.phone) byPhone.set(c.phone.trim(), c);
+        else byNameNoPhone.set(c.name.trim().toLowerCase(), c);
+      }
+
+      await runInChunks(preview.partyRows, BULK_CHUNK_SIZE, async (row) => {
         const existing = row.phone
-          ? await tx.customer.findUnique({ where: { phone: row.phone } })
-          : await tx.customer.findFirst({
-              where: {
-                name: { equals: row.name, mode: "insensitive" },
-                phone: null,
-                isWalkIn: false,
-              },
-            });
+          ? (byPhone.get(row.phone) ?? null)
+          : (byNameNoPhone.get(row.name.trim().toLowerCase()) ?? null);
 
         if (existing) {
           const changed =
@@ -1107,7 +1201,7 @@ export async function commitImport(
             (existing.address ?? null) !== row.address;
           if (!changed) {
             unchangedCount += 1;
-            continue;
+            return;
           }
           await tx.customer.update({
             where: { id: existing.id },
@@ -1131,17 +1225,25 @@ export async function commitImport(
           });
           createdCount += 1;
         }
-      }
+      });
     } else if (type === "suppliers" && preview.partyRows) {
-      for (const row of preview.partyRows) {
+      const existingSuppliers = await tx.supplier.findMany({
+        select: { id: true, name: true, phone: true, address: true },
+      });
+      const byPhone = new Map<string, (typeof existingSuppliers)[number]>();
+      const byNameNoPhone = new Map<
+        string,
+        (typeof existingSuppliers)[number]
+      >();
+      for (const s of existingSuppliers) {
+        if (s.phone) byPhone.set(s.phone.trim(), s);
+        else byNameNoPhone.set(s.name.trim().toLowerCase(), s);
+      }
+
+      await runInChunks(preview.partyRows, BULK_CHUNK_SIZE, async (row) => {
         const existing = row.phone
-          ? await tx.supplier.findFirst({ where: { phone: row.phone } })
-          : await tx.supplier.findFirst({
-              where: {
-                name: { equals: row.name, mode: "insensitive" },
-                phone: null,
-              },
-            });
+          ? (byPhone.get(row.phone) ?? null)
+          : (byNameNoPhone.get(row.name.trim().toLowerCase()) ?? null);
 
         if (existing) {
           const changed =
@@ -1149,7 +1251,7 @@ export async function commitImport(
             (existing.address ?? null) !== row.address;
           if (!changed) {
             unchangedCount += 1;
-            continue;
+            return;
           }
           await tx.supplier.update({
             where: { id: existing.id },
@@ -1172,7 +1274,7 @@ export async function commitImport(
           });
           createdCount += 1;
         }
-      }
+      });
     }
 
     if (createdCount > 0 || updatedCount > 0) {
@@ -1203,5 +1305,5 @@ export async function commitImport(
       unchangedCount,
       openingStockCount,
     };
-  });
+  }, BULK_TX_OPTIONS);
 }
